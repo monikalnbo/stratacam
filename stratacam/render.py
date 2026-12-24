@@ -379,7 +379,27 @@ def _ffmpeg_exe():
     except Exception:
         return 'ffmpeg'
 
+def render_video(out='sample-layered-v6.mp4', audio=None, workers=4):
+    """Render the layered sample to a video file. Callable from user scripts."""
+    out = Path(out)
+    cmd = [_ffmpeg_exe(), '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
+           '-r', str(FPS), '-i', '-']
+    _mix = Path(audio) if audio else BASE / 'mix.wav'
+    if _mix.exists():
+        cmd += ['-i', str(_mix), '-c:a', 'aac', '-shortest']
+    cmd += ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-preset', 'medium',
+            str(out)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    times = [i / FPS for i in range(int(FPS * DUR))]
+    with Pool(workers) as pool:
+        for buf in pool.imap(frame, times, chunksize=4):
+            proc.stdin.write(buf)
+    proc.stdin.close(); proc.wait()
+    return out
+
 if __name__ == '__main__':
+    print('done', render_video(BASE / 'sample-layered-v6.mp4'))
+    raise SystemExit
     out = BASE / 'sample-layered-v6.mp4'
     cmd = [_ffmpeg_exe(), '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
            '-r', str(FPS), '-i', '-']
