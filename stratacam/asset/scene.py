@@ -1,0 +1,70 @@
+"""Scene aggregate root: frame, layers, camera, focal length."""
+from dataclasses import dataclass, field
+
+from ..camera import Camera
+
+
+@dataclass
+class Scene:
+    """A video scene.
+
+    width / height: frame size in pixels (even numbers, for H.264).
+    fps: frames per second.
+    duration: length in seconds.
+    background: color behind all layers: (r, g, b) or "#RRGGBB".
+    background_gradient: optional (top_color, bottom_color) vertical
+        gradient behind all layers. Overrides background.
+    focal_length: perspective focal length in pixels. A layer at
+        depth z scales by focal_length / (focal_length + z).
+        Larger = flatter. Default 900.
+    layers: list of Layer. Or use scene.add_layer(...).
+    camera: a Camera with moves. None = static camera.
+    show_blueprint: draw region outlines + "name z=.." labels that
+        fade out as each layer reveals (modelling view).
+    """
+
+    width: int = 1080
+    height: int = 1920
+    fps: int = 30
+    duration: float = 5.0
+    background: object = (10, 12, 20)
+    background_gradient: tuple = None
+    focal_length: float = 900.0
+    layers: list = field(default_factory=list)
+    camera: object = None
+    show_blueprint: bool = False
+
+    def __post_init__(self):
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError("Scene width/height must be > 0")
+        if self.width % 2 or self.height % 2:
+            raise ValueError(
+                f"Scene width/height must be even for H.264, "
+                f"got {self.width}x{self.height}")
+        if self.fps <= 0:
+            raise ValueError(f"Scene fps must be > 0, got {self.fps}")
+        if self.duration <= 0:
+            raise ValueError(
+                f"Scene duration must be > 0, got {self.duration}")
+        if self.focal_length <= 0:
+            raise ValueError(
+                f"Scene focal_length must be > 0, got {self.focal_length}")
+        if self.camera is None:
+            self.camera = Camera()
+
+    def add_layer(self, layer):
+        """Add a Layer and return it."""
+        from .layer import Layer
+        if not isinstance(layer, Layer):
+            raise TypeError(
+                f"add_layer expects a Layer, got {type(layer).__name__}")
+        self.layers.append(layer)
+        return layer
+
+    def frame(self, time_seconds):
+        """Render one frame at time_seconds. Returns a PIL Image (RGB).
+
+        Delegates to the render domain (its public contract only).
+        """
+        from ..render import compose_frame
+        return compose_frame(self, time_seconds)

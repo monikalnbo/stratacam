@@ -64,15 +64,21 @@ def main():
                   background=(10, 14, 28))
 
     # 2. Layers, far to near. Larger z = farther away.
-    scene.add_layer(Layer(name="background", z=100,
+    # x/y = top-left, z = depth (larger = farther), width/height = size.
+    scene.add_layer(Layer(name="background", x=0, y=0, z=100,
+                          width=540, height=960,
                           image=ASSETS / "background.png"))
-    scene.add_layer(Layer(name="card", z=40, image=ASSETS / "card.png",
-                          bounds=(70, 330, 400, 300), thickness=14))
-    scene.add_layer(Layer(name="dots", z=10, draw=draw_dots))
-    scene.add_layer(text_layer(name="title", text="我的第一条视频", z=0,
-                               bounds=(40, 90, 460, 90), font_size=54))
+    scene.add_layer(Layer(name="card", x=70, y=330, z=40, width=400,
+                          height=300, image=ASSETS / "card.png",
+                          thickness=14, color=(255, 209, 102),
+                          panel_opacity=0.25, show_depth_label=True))
+    scene.add_layer(Layer(name="dots", x=0, y=0, z=10, width=540,
+                          height=960, draw=draw_dots))
+    scene.add_layer(text_layer(name="title", text="我的第一条视频",
+                               x=40, y=90, width=460, height=90,
+                               font_size=54))
     scene.add_layer(text_layer(name="subtitle", text="改参数，就能出片",
-                               z=0, bounds=(40, 760, 460, 70),
+                               x=40, y=760, width=460, height=70,
                                font_size=36, color=(220, 230, 255)))
 
     # 3. Camera moves on a timeline (start/duration in seconds).

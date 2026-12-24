@@ -1,7 +1,8 @@
 # stratacam
 
 PSD-like layered video / camera engine in Python. You write a Python
-script describing layers and camera moves; stratacam renders an mp4.
+script describing layers at 3D positions (x, y, z) and camera moves;
+stratacam renders an mp4.
 
 Python first version. Rust kernel is planned, not done.
 
@@ -24,6 +25,7 @@ Python >= 3.10. Windows and Linux.
 
 ```bash
 python examples/custom_scene.py   # writes examples/custom_scene.mp4
+python examples/replica_v6.py     # rebuilds the v6 sample scene
 ```
 
 Or write your own script:
@@ -31,12 +33,17 @@ Or write your own script:
 ```python
 from stratacam import Scene, Layer, Camera, text_layer, render
 
-scene = Scene(width=540, height=960, fps=30, duration=6)
-scene.add_layer(Layer(name="background", z=100, image="bg.png"))
-scene.add_layer(Layer(name="card", z=40, image="card.png",
-                      bounds=(70, 330, 400, 300), thickness=14))
-scene.add_layer(text_layer(name="title", text="Hello", z=0,
-                           bounds=(40, 90, 460, 90), font_size=54))
+scene = Scene(width=540, height=960, fps=30, duration=6,
+              focal_length=900)
+# x/y = top-left, z = depth (larger = farther), width/height = size.
+scene.add_layer(Layer(name="background", x=0, y=0, z=100,
+                      width=540, height=960, image="bg.png"))
+scene.add_layer(Layer(name="card", x=70, y=330, z=40, width=400,
+                      height=300, image="card.png", thickness=14,
+                      color=(255, 209, 102), panel_opacity=0.25,
+                      show_depth_label=True))
+scene.add_layer(text_layer(name="title", text="Hello", x=40, y=80,
+                           width=460, height=90, font_size=56))
 scene.camera = (Camera()
                 .push(start=0, duration=2, from_scale=1.0, to_scale=1.12)
                 .orbit(start=2, duration=2, return_to_front=True)
@@ -48,9 +55,26 @@ Depth convention everywhere: **larger `z` = farther away**. Layers are
 drawn far to near. Typical values: text/foreground `z=0`, subject
 `z=40`, background `z=100`.
 
+## Architecture (DDD)
+
+Five domains, each with a frozen interface contract in its
+`contracts.py`. Domains communicate **only** through each other's
+public `__init__` exports; importing another domain's internal module
+is forbidden and checked by `tests/test_ddd_boundaries.py`.
+
+| Domain | Owns | Public contract |
+|---|---|---|
+| `stratacam.asset` | `Layer` (x/y/z slabs), `Scene` aggregate | `Layer`, `Scene`, `DrawContext` |
+| `stratacam.camera` | Camera moves, perspective projection | `Camera`, `CameraState`, `ProjectedRect`, `project_layer`, `world_bounds_for_screen` |
+| `stratacam.typography` | Text, karaoke subtitles, waveform | `text_layer`, `subtitle_layer`, `waveform_layer`, `get_font` |
+| `stratacam.audio` | Audio tracks, subtitle segments | `SubtitleSegment`, `AudioTrack`, `WavAudioTrack`, `SilentAudioTrack`, `SyntheticVoiceTrack` |
+| `stratacam.render` | Compositor (thick slabs, blueprint), encoder | `compose_frame`, `render`, `render_scene` |
+| `stratacam.shared` | Shared kernel: easing/color helpers only | `clamp`, `ease_in_out`, `lerp`, `parse_color` |
+| `stratacam.legacy_v6` | Original hardcoded v6 sample, kept working | `render_video`, `frame`, `camera`, `Region`, `REGIONS` |
+
 ## API reference
 
-### `Scene(width, height, fps, duration, background, layers, camera)`
+### `Scene(width, height, fps, duration, background, background_gradient, focal_length, layers, camera, show_blueprint)`
 
 | Parameter | Meaning |
 |---|---|
@@ -58,33 +82,80 @@ drawn far to near. Typical values: text/foreground `z=0`, subject
 | `fps` | Frames per second. Default 30. |
 | `duration` | Video length in seconds. Default 5. |
 | `background` | Color behind all layers: `(r, g, b)` or `"#RRGGBB"`. |
+| `background_gradient` | Optional `(top_color, bottom_color)` vertical gradient. Overrides `background`. |
+| `focal_length` | Perspective focal length in pixels. A layer at depth `z` scales by `focal_length / (focal_length + z)` around frame center. Larger = flatter. Default 900. |
 | `layers` | Optional list of `Layer`. Or call `scene.add_layer(layer)`. |
 | `camera` | A `Camera`. Default: static camera. |
+| `show_blueprint` | Draw region outlines + `name z=..` labels that fade out as each layer reveals. Default `False`. |
 
-`scene.frame(time_seconds)` renders one frame and returns a PIL Image,
-useful for previews.
+`scene.frame(time_seconds)` renders one frame, returns a PIL Image.
 
-### `Layer(name, z, image, draw, bounds, thickness, opacity, fit, edge_color, static)`
+### `Layer(name, x, y, z, width, height, bounds, image, draw, thickness, color, panel_opacity, corner_radius, opacity, fit, reveal_at, reveal_duration, camera_mode, screen_space, show_depth_label, blueprint, blueprint_label_x, blueprint_label_y, shadow, static)`
 
 | Parameter | Meaning |
 |---|---|
-| `name` | Label for this layer (used in error messages). |
+| `name` | Label (debug depth tags, blueprint labels, errors). |
+| `x`, `y` | Top-left corner in scene pixels on the z=0 reference plane. |
 | `z` | Depth. Larger = farther. |
+| `width`, `height` | Layer size in scene pixels. `None` = frame size. |
+| `bounds` | Shorthand `(x, y, width, height)`. Overrides x/y/width/height. |
 | `image` | Image file path or PIL Image. Use this **or** `draw`. |
-| `draw` | Callback `draw(time_seconds, width, height) -> PIL Image` (RGBA, bounds size). Called every frame, so it can animate. |
-| `bounds` | `(x, y, width, height)` in scene pixels. `None` = full frame. |
-| `thickness` | Slab thickness in pixels. `>0` draws an extruded dark side so the layer looks like a thick card. Default 0. |
+| `draw` | Callback `draw(time_seconds, width, height) -> PIL Image`, or `draw(time_seconds, width, height, context)` where `context` is a `DrawContext` (camera state, depth scale). Called every frame, so it can animate. |
+| `thickness` | Slab thickness in pixels. `>0` draws extruded striped side faces, edge highlight and drop shadow; grows in side view. Default 0. |
+| `color` | Slab edge/panel color: `(r, g, b)` or `"#RRGGBB"`. |
+| `panel_opacity` | 0..1 opacity of the tinted panel behind the picture. 0 = picture floats, >0 = solid slab face. |
+| `corner_radius` | Rounded corner radius of the slab face, pixels. Default 24. |
 | `opacity` | 0.0 (invisible) to 1.0. Default 1.0. |
-| `fit` | How `image` fills `bounds`: `"cover"` (crop, default), `"contain"` (letterbox), `"stretch"`. |
-| `edge_color` | Color of the extruded side when `thickness > 0`. |
-| `static` | `True` if a `draw` callback always returns the same picture; it is cached instead of redrawn. Image layers are always cached. |
+| `fit` | How `image` fills width/height: `"cover"` (crop, default), `"contain"` (letterbox), `"stretch"`. |
+| `reveal_at` | Seconds when the layer starts fading in. Before that it is invisible. Default 0. |
+| `reveal_duration` | Fade-in length in seconds. Default 0.6. |
+| `camera_mode` | `"layer"` (default): camera moves/scales the whole slab. `"content"`: slab stays fixed like a window, picture inside pans/scales (PSD region behaviour). |
+| `screen_space` | `True` for titles/subtitles: glued to screen, ignores perspective/orbit/hitchcock; x/y/width/height are screen pixels. |
+| `show_depth_label` | Show `name z=..` tag in side-oblique view. |
+| `blueprint` | Include in blueprint outline view. Default `True`. |
+| `blueprint_label_x`, `blueprint_label_y` | Blueprint label position. `None` = top-left inside layer. |
+| `shadow` | Drop shadow under the slab. Default `True`. |
+| `static` | `True` if a `draw` callback always returns the same picture; cached instead of redrawn. Image layers always cache. |
 
-### `text_layer(name, text, z, bounds, font_size, color, align, opacity, thickness)`
+Want a layer to land on an exact screen rectangle at depth `z`?
+`world_bounds_for_screen((x, y, w, h), z, focal_length, frame_w, frame_h)`
+returns the world `(x, y, width, height)` to pass to `Layer`.
 
-A `Layer` showing text. `align` is `"left"`, `"center"` (default) or
-`"right"`. `color` is `(r, g, b)` / `(r, g, b, a)` / `"#RRGGBB"`.
+### Typography (screen-space layers)
+
+`text_layer(name, text, x, y, z=0, width, height, bounds, font_size, color, align, opacity, bold)`
+
+| Parameter | Meaning |
+|---|---|
+| `text` | String, or `callable(time_seconds) -> str` for changing text. |
+| `x`, `y`, `width`, `height` | Screen rectangle. `bounds` is shorthand. |
+| `font_size` | Pixels. `color`: `(r,g,b)`/`(r,g,b,a)`/`"#RRGGBB"`. |
+| `align` | `"left"`, `"center"` (default) or `"right"`. `bold`: bold font if available. |
+
+`subtitle_layer(name, segments, x, y, z=0, width, height, bounds, font_size, color, karaoke_color, background_color, progress_color, hold_seconds)`
+
+Karaoke subtitles: timed lines, sung part sweeps to `karaoke_color`,
+progress bar underneath, rounded pill behind text. `segments` is a
+list of `SubtitleSegment(start, end, text)` or `(start, end, text)`
+tuples. `hold_seconds`: keep line visible after its end.
+
+`waveform_layer(name, audio_track, x, y, z=0, width, height, bounds, bar_count, color, max_bar_height)`
+
+Bars following `audio_track.level_at(t)`. Use `WavAudioTrack` for real
+voice, `SyntheticVoiceTrack` for demos (pulses, no audible voice),
+`SilentAudioTrack` for flat bars.
+
 Text uses a system CJK font if found (Noto Sans CJK / Microsoft YaHei),
 otherwise Pillow's default font.
+
+### Audio
+
+| Class | Meaning |
+|---|---|
+| `SubtitleSegment(start, end, text)` | One timed subtitle line, seconds. |
+| `WavAudioTrack(path, segments=None)` | Real 16-bit PCM wav; `level_at` is true RMS loudness; `path` can be muxed by `render`. |
+| `SilentAudioTrack(duration=0, segments=None)` | No sound, level always 0. |
+| `SyntheticVoiceTrack(segments)` | Fake voice envelope for demos. **Not TTS**: no audible voice. |
 
 ### `Camera()` moves
 
@@ -96,41 +167,54 @@ the camera, so moves chain. Moves apply in the order added.
 | `push` | `from_scale=1.0, to_scale=1.2` | Zoom/dolly in. |
 | `pull` | `from_scale=1.2, to_scale=1.0` | Zoom/dolly out. |
 | `pan` | `from_x, to_x, from_y, to_y` (pixels) | Shift view; near layers shift more (parallax). |
-| `orbit` | `separation_px_per_z=2.0, compress=0.22, return_to_front=False` | Side-oblique view: non-full-frame layers separate sideways by depth and narrow by `compress`. |
-| `hitchcock` | `subject_z=40, background_scale=2.0, foreground_scale=0.7` | Dolly zoom: layer at `subject_z` keeps its size, background stretches, foreground contracts. |
+| `orbit` | `angle_degrees=38, pivot_z=60, separation_px_per_z=None, compress=None, height_compress=0.06, vertical_px_per_z=0.35, return_to_front=False, hold_duration=0, out_duration=None` | Side-oblique view: layers separate sideways by depth from `pivot_z`, width foreshortens by `compress` (default `1-cos(angle)`), thickness sides show. `hold_duration` holds the side view before returning. |
+| `hitchcock` | `subject_z=40, background_scale=2.0, foreground_scale=0.7, depth_curve=1.0, from_focal_length=None, to_focal_length=None` | Dolly zoom: layer at `subject_z` keeps size/position, background stretches, foreground contracts. Optional physical focal change, compensated so subject stays pinned. |
+| `focal` | `from_focal_length=600, to_focal_length=1200` | Change perspective focal length (pixels). Larger = flatter. |
 | `whip` | `distance_x=300, peak_scale=1.15` | Fast whip pan pulse, then back. |
 | `breathing` | `amplitude=0.03, period=2.0` | Slow oscillating zoom. |
 | `rack_focus` | `from_z=100, to_z=40, max_blur_px=8` | Sharp focus moves between depths; other layers blur. |
+| `depth_blur` | `focus_z=40, max_blur_px=8, from_max_blur_px=0` | Depth of field: `focus_z` sharp, other depths blur. |
 
-### `render(scene, out, audio=None, crf=19, preset="medium")`
+### `render(scene, out, audio=None, crf=19, preset="medium", workers=1)`
 
-Renders and returns the output `Path`. `audio` is an optional audio
-file; if it is shorter than the video, the video is cut to its length.
-`crf` is H.264 quality (lower = better/larger), `preset` is encoder
-speed (`"ultrafast"` to `"veryslow"`). `render_scene` is an alias.
+Renders and returns the output `Path`. `audio` is an audio file path or
+a `WavAudioTrack`; if shorter than the video, video is cut to its
+length. `crf` is H.264 quality (lower = better/larger), `preset` is
+encoder speed (`"ultrafast"` to `"veryslow"`). `workers > 1` renders
+frames in parallel processes (needs fork: Linux/macOS; Windows falls
+back to 1). `render_scene` is an alias.
 
-## v6 sample (fixed scene, kept working)
+## Examples
 
-`examples/render_v6.py` and `from stratacam import render_video` render
-the original fixed v6 scene (thick slabs, side-oblique orbit, Hitchcock
-zoom, karaoke subtitles). It is a sample, not the general API: its
-scene is hardcoded. New work should use `Scene`/`Layer`/`Camera` above.
+- `examples/custom_scene.py` — small scene from your own images.
+- `examples/replica_v6.py` — the full v6 scene rebuilt with the
+  general API: aurora, ground grid, midground boxes, subject card,
+  particles, title/subtitles/waveform, blueprint reveal, side-oblique
+  orbit, Hitchcock zoom, 1080x1920.
+- `examples/render_v6.py` — original hardcoded v6 sample
+  (`stratacam.legacy_v6`), kept working for comparison.
 
 ## Honest limitations (not done yet)
 
-- **CPU only, pure Pillow.** No GPU. Measured on a small VM: the
-  540x960, 30fps, 6s example took ~33s to render. Bigger frames are
-  proportionally slower. The Rust kernel is the planned fix; it does
-  not exist yet.
-- **2.5D, not 3D.** Layers are flat pictures at different depths with
-  scale/parallax/blur/thickness extrusion. No real 3D models, no
-  rotation in depth, no lighting. Image-to-3D is not built in.
-- **No video layers.** `image` is a still picture; moving content must
-  come from a `draw` callback.
-- **No subtitle/TTS system** in the general API (only the v6 sample has
-  hardcoded karaoke subtitles). Add audio with `render(..., audio=...)`.
+- **CPU only, pure Pillow.** No GPU. A 1080x1920 frame takes roughly
+  1-2s on a small VM; use `render(..., workers=4)` for full videos.
+  The Rust kernel is the planned fix; it does not exist yet.
+- **2.5D slabs, not true 3D.** Layers are flat pictures at xyz
+  positions with perspective projection, thickness extrusion, orbit
+  separation and depth blur. No 3D models/meshes, no rotation of a
+  layer's own plane in depth (orbit is a camera-side separation +
+  foreshortening effect), no lighting. Image-to-3D is not built in;
+  bring your own package and feed stratacam the resulting images.
+- **Hitchcock is stylized.** Subject pinning is exact, but the
+  background/foreground stretch is an artistic depth scale curve
+  (`background_scale`/`foreground_scale`/`depth_curve`), because the
+  z units are arbitrary; it is not a physical dolly+zoom simulation
+  unless you also animate focal length.
+- **No video layers.** `image` is a still picture; moving content
+  must come from a `draw` callback.
+- **No TTS.** Subtitles/waveform need your own voice wav
+  (`WavAudioTrack`) or the synthetic envelope for demos.
 - **No transitions/effects library** beyond the camera moves above.
 - **Not on PyPI yet.** Install from the cloned repo (`pip install -e .`).
-- Pan/orbit can reveal the scene background color at frame edges if
-  layers do not cover the frame; make background layers larger than the
-  frame if you pan far.
+- Pan/orbit can reveal the scene background at frame edges if layers
+  do not cover the frame; make background layers larger if you pan far.

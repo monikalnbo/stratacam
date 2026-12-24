@@ -1,34 +1,59 @@
-"""stratacam: layered video / camera engine.
+"""stratacam: PSD-like layered video / camera engine.
+
+DDD layout -- five domains, each with a frozen interface contract in
+its ``contracts.py``; domains communicate only through each other's
+public ``__init__`` exports:
+
+- ``stratacam.asset``: Layer (x, y, z slabs) and Scene.
+- ``stratacam.camera``: Camera moves + perspective projection.
+- ``stratacam.typography``: text / karaoke subtitle / waveform layers.
+- ``stratacam.audio``: audio tracks + subtitle segments.
+- ``stratacam.render``: compositor (thick slabs, blueprint) + encoder.
+- ``stratacam.shared``: shared kernel (easing/color helpers only).
+- ``stratacam.legacy_v6``: original hardcoded v6 sample, kept working.
 
 Build your own video::
 
     from stratacam import Scene, Layer, Camera, text_layer, render
 
     scene = Scene(width=540, height=960, fps=30, duration=6)
-    scene.add_layer(Layer(name="background", z=100, image="bg.png"))
-    scene.add_layer(text_layer(name="title", text="Hello", z=0,
-                               bounds=(40, 80, 460, 90), font_size=56))
+    scene.add_layer(Layer(name="background", x=0, y=0, z=100,
+                          width=540, height=960, image="bg.png"))
+    scene.add_layer(Layer(name="card", x=70, y=330, z=40,
+                          width=400, height=300, image="card.png",
+                          thickness=14))
+    scene.add_layer(text_layer(name="title", text="Hello",
+                               x=40, y=80, width=460, height=90,
+                               font_size=56))
     scene.camera = Camera().push(start=0, duration=2, to_scale=1.15)
     render(scene, "out.mp4")
 
-The original v6 fixed-scene sample is still available as
-``render_video`` / ``frame`` / ``camera`` / ``Region`` / ``REGIONS``.
+Depth convention: larger z = farther away.
 """
-from .camera_moves import Camera
-from .scene import Layer, Scene, text_layer
+from .asset import DrawContext, Layer, Scene
+from .audio import (AudioTrack, SilentAudioTrack, SubtitleSegment,
+                    SyntheticVoiceTrack, WavAudioTrack)
+from .camera import (Camera, CameraState, ProjectedRect,
+                     perspective_scale, project_layer,
+                     world_bounds_for_screen)
+from .legacy_v6 import REGIONS, Region, camera, frame, render_video
+from .render import compose_frame, render, render_scene
+from .typography import get_font, subtitle_layer, text_layer, waveform_layer
 
-# Original v6 fixed-scene sample (kept working, not the general API).
-# Imported before renderer.render so the function wins the name "render";
-# the submodule is still importable as stratacam.render via sys.modules
-# only before this package finishes loading -- prefer render_scene if
-# you need an unambiguous name.
-from .render import REGIONS, Region, camera, frame, render_video
-from .renderer import render, render_scene
-
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = [
-    # General API
-    "Scene", "Layer", "Camera", "text_layer", "render", "render_scene",
-    # v6 sample
+    # asset
+    "Scene", "Layer", "DrawContext",
+    # camera
+    "Camera", "CameraState", "ProjectedRect", "project_layer",
+    "perspective_scale", "world_bounds_for_screen",
+    # typography
+    "text_layer", "subtitle_layer", "waveform_layer", "get_font",
+    # audio
+    "AudioTrack", "SubtitleSegment", "WavAudioTrack",
+    "SilentAudioTrack", "SyntheticVoiceTrack",
+    # render
+    "render", "render_scene", "compose_frame",
+    # legacy v6 sample
     "render_video", "frame", "camera", "Region", "REGIONS",
 ]
