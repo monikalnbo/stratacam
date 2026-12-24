@@ -15,7 +15,8 @@ def draw_blueprint(frame_image, scene, time_seconds, state):
     overlay = Image.new("RGBA", frame_image.size, (0, 0, 0, 0))
     pen = ImageDraw.Draw(overlay)
     for layer in scene.layers:
-        if not layer.blueprint or layer.screen_space:
+        if not layer.blueprint or layer.screen_space \
+                or layer.geometry is not None:
             continue
         alpha = round(230 * (1 - layer.reveal_alpha(time_seconds)))
         if alpha <= 0:

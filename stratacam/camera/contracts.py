@@ -26,6 +26,9 @@ class CameraState:
     orbit_compress: width shrink at orbit=1 (0.22 = 22% narrower).
     orbit_height_compress: height shrink at orbit=1.
     orbit_vertical_px_per_z: vertical shear pixels per unit of z.
+    orbit_pitch_degrees: pitch angle at orbit=1. Geometry layers
+        truly rotate by orbit_angle_degrees yaw + this pitch, so
+        side AND top faces appear. Flat slabs ignore pitch.
     hitchcock: 0 = off, 1 = full dolly-zoom distortion.
     hitchcock_subject_z: depth pinned to constant screen size.
     hitchcock_background_scale: content/layer scale far behind subject.
@@ -51,6 +54,7 @@ class CameraState:
     orbit_compress: float = 0.22
     orbit_height_compress: float = 0.06
     orbit_vertical_px_per_z: float = 0.35
+    orbit_pitch_degrees: float = 20.0
     hitchcock: float = 0.0
     hitchcock_subject_z: float = 40.0
     hitchcock_background_scale: float = 2.0

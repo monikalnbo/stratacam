@@ -10,6 +10,7 @@ from ..asset import DrawContext
 from ..camera import parallax_factor, project_layer
 from ..shared import parse_color
 from .blueprint import draw_blueprint
+from .geometry_draw import draw_geometry
 from .slab import draw_slab
 
 _gradient_cache = {}
@@ -87,9 +88,17 @@ def compose_frame(scene, time_seconds):
                     if not layer.screen_space]
     screen_layers = [layer for layer in scene.layers
                      if layer.screen_space]
-    for layer in sorted(world_layers, key=lambda item: -item.z):
+    def effective_z(layer):
+        return layer.geometry.z if layer.geometry is not None \
+            else layer.z
+
+    for layer in sorted(world_layers, key=lambda item: -effective_z(item)):
         alpha = layer.reveal_alpha(time_seconds) * layer.opacity
         if alpha <= 0:
+            continue
+        if layer.geometry is not None:
+            draw_geometry(frame_image, scene, layer, state,
+                          time_seconds, alpha)
             continue
         width, height = layer.size_in(scene.width, scene.height)
         rect = project_layer(

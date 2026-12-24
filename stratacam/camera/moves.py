@@ -81,6 +81,7 @@ class Camera:
     def orbit(self, start=0.0, duration=2.0, angle_degrees=38.0,
               pivot_z=60.0, separation_px_per_z=None, compress=None,
               height_compress=0.06, vertical_px_per_z=0.35,
+              pitch_degrees=20.0,
               return_to_front=False, hold_duration=0.0, out_duration=None):
         """Move to a side-oblique view: layers separate sideways by depth.
 
@@ -109,6 +110,7 @@ class Camera:
             pivot_z=pivot_z, separation_px_per_z=separation_px_per_z,
             compress=compress, height_compress=height_compress,
             vertical_px_per_z=vertical_px_per_z,
+            pitch_degrees=pitch_degrees,
             return_to_front=return_to_front, hold_duration=hold_duration,
             out_duration=duration if out_duration is None else out_duration)
 
@@ -233,7 +235,8 @@ class Camera:
                     orbit_separation_px_per_z=p["separation_px_per_z"],
                     orbit_compress=p["compress"],
                     orbit_height_compress=p["height_compress"],
-                    orbit_vertical_px_per_z=p["vertical_px_per_z"])
+                    orbit_vertical_px_per_z=p["vertical_px_per_z"],
+                    orbit_pitch_degrees=p.get("pitch_degrees", 20.0))
             elif move.kind == "hitchcock":
                 values.update(
                     hitchcock=eased,

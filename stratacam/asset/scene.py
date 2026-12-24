@@ -21,6 +21,9 @@ class Scene:
     camera: a Camera with moves. None = static camera.
     show_blueprint: draw region outlines + "name z=.." labels that
         fade out as each layer reveals (modelling view).
+    light: a stratacam.geometry Light for geometry layers
+        (direction_to_light/intensity/ambient). None = default
+        upper-left light. Flat picture layers ignore it.
     """
 
     width: int = 1080
@@ -33,6 +36,7 @@ class Scene:
     layers: list = field(default_factory=list)
     camera: object = None
     show_blueprint: bool = False
+    light: object = None
 
     def __post_init__(self):
         if self.width <= 0 or self.height <= 0:
@@ -58,6 +62,20 @@ class Scene:
         if not isinstance(layer, Layer):
             raise TypeError(
                 f"add_layer expects a Layer, got {type(layer).__name__}")
+        self.layers.append(layer)
+        return layer
+
+    def add_geometry(self, geometry, name=None, **layer_kwargs):
+        """Add a geometry shape as a layer and return the Layer.
+
+        Equivalent to add_layer(Layer(name=..., geometry=...)).
+        Extra keyword arguments go to Layer (opacity, reveal_at,
+        shadow...). The geometry's own x/y/z centre is used.
+        """
+        from .layer import Layer
+        layer_kwargs.setdefault("reveal_duration", 0.0)
+        layer = Layer(name=name or geometry.name, z=geometry.z,
+                      geometry=geometry, **layer_kwargs)
         self.layers.append(layer)
         return layer
 

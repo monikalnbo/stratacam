@@ -25,6 +25,7 @@ Python >= 3.10. Windows and Linux.
 
 ```bash
 python examples/custom_scene.py   # writes examples/custom_scene.mp4
+python examples/geometry_scene.py # 3D solids + image card, orbit/hitchcock
 python examples/replica_v6.py     # rebuilds the v6 sample scene
 ```
 
@@ -57,7 +58,7 @@ drawn far to near. Typical values: text/foreground `z=0`, subject
 
 ## Architecture (DDD)
 
-Five domains, each with a frozen interface contract in its
+Six domains, each with a frozen interface contract in its
 `contracts.py`. Domains communicate **only** through each other's
 public `__init__` exports; importing another domain's internal module
 is forbidden and checked by `tests/test_ddd_boundaries.py`.
@@ -68,13 +69,14 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `stratacam.camera` | Camera moves, perspective projection | `Camera`, `CameraState`, `ProjectedRect`, `project_layer`, `world_bounds_for_screen` |
 | `stratacam.typography` | Text, karaoke subtitles, waveform | `text_layer`, `subtitle_layer`, `waveform_layer`, `get_font` |
 | `stratacam.audio` | Audio tracks, subtitle segments | `SubtitleSegment`, `AudioTrack`, `WavAudioTrack`, `SilentAudioTrack`, `SyntheticVoiceTrack` |
-| `stratacam.render` | Compositor (thick slabs, blueprint), encoder | `compose_frame`, `render`, `render_scene` |
+| `stratacam.geometry` | Solid shapes, materials, directional light, flat shading | `Box`, `Cube`, `Sphere`, `Plane`, `Prism`, `Cylinder`, `Material`, `Light`, `transform_vertices`, `face_normal`, `shade_color` |
+| `stratacam.render` | Compositor (thick slabs, geometry rasterisation, blueprint), encoder | `compose_frame`, `render`, `render_scene` |
 | `stratacam.shared` | Shared kernel: easing/color helpers only | `clamp`, `ease_in_out`, `lerp`, `parse_color` |
 | `stratacam.legacy_v6` | Original hardcoded v6 sample, kept working | `render_video`, `frame`, `camera`, `Region`, `REGIONS` |
 
 ## API reference
 
-### `Scene(width, height, fps, duration, background, background_gradient, focal_length, layers, camera, show_blueprint)`
+### `Scene(width, height, fps, duration, background, background_gradient, focal_length, layers, camera, show_blueprint, light)`
 
 | Parameter | Meaning |
 |---|---|
@@ -87,10 +89,11 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `layers` | Optional list of `Layer`. Or call `scene.add_layer(layer)`. |
 | `camera` | A `Camera`. Default: static camera. |
 | `show_blueprint` | Draw region outlines + `name z=..` labels that fade out as each layer reveals. Default `False`. |
+| `light` | A geometry `Light` for geometry layers. `None` = default upper-left light. Flat picture layers ignore it. |
 
 `scene.frame(time_seconds)` renders one frame, returns a PIL Image.
 
-### `Layer(name, x, y, z, width, height, bounds, image, draw, thickness, color, panel_opacity, corner_radius, opacity, fit, reveal_at, reveal_duration, camera_mode, pan_factor, content_center, apply_camera_to_content, screen_space, show_depth_label, blueprint, blueprint_label_x, blueprint_label_y, shadow, static)`
+### `Layer(name, x, y, z, width, height, bounds, image, draw, thickness, color, panel_opacity, corner_radius, opacity, fit, reveal_at, reveal_duration, camera_mode, pan_factor, content_center, apply_camera_to_content, screen_space, show_depth_label, blueprint, blueprint_label_x, blueprint_label_y, shadow, static, geometry)`
 
 | Parameter | Meaning |
 |---|---|
@@ -119,10 +122,67 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `blueprint_label_x`, `blueprint_label_y` | Blueprint label position. `None` = top-left inside layer. |
 | `shadow` | Drop shadow under the slab. Default `True`. |
 | `static` | `True` if a `draw` callback always returns the same picture; cached instead of redrawn. Image layers always cache. |
+| `geometry` | A geometry shape (`Box`/`Sphere`/`Plane`/`Prism`/`Cylinder`...) instead of a flat picture. The geometry's own centre x/y/z, size, rotation and material are authoritative (layer x/y ignored); layer `opacity`/`reveal_at`/`shadow` still apply and sorting uses `geometry.z`. Pass `geometry` **or** `image`/`draw`, not both (no texture mapping). Or use `scene.add_geometry(shape)`. |
 
 Want a layer to land on an exact screen rectangle at depth `z`?
 `world_bounds_for_screen((x, y, w, h), z, focal_length, frame_w, frame_h)`
 returns the world `(x, y, width, height)` to pass to `Layer`.
+
+
+### Geometry: real 3D solids
+
+```python
+from stratacam import Box, Sphere, Prism, Light, Material
+
+scene.light = Light(direction_to_light=(-0.45, -0.75, -0.55))
+scene.add_geometry(Box(name="box", x=185, y=520, z=50, width=195,
+                       height=195, depth=175, color=(45, 180, 190),
+                       shadow_ground_y=880))
+scene.add_geometry(Sphere(name="ball", x=395, y=405, z=68,
+                          radius=86, color=(240, 150, 60)))
+scene.add_geometry(Prism(name="prism", x=395, y=650, z=45,
+                         width=185, height=175, depth=155,
+                         rotation_y=20, color=(150, 110, 230)))
+# Or hang it on a Layer yourself:
+scene.add_layer(Layer(name="cube", geometry=Cube(size=140, x=270,
+                                                  y=480, z=40)))
+```
+
+Shapes: `Box`, `Cube(size)`, `Sphere(radius, segments, rings)`,
+`Plane` (double-sided quad; rotate for floor/wall), `Prism`
+(triangular, apex up, extruded along z), `Cylinder(radius,
+segments)`. Rendering is a small software pipeline, no faking:
+vertices are rotated (own rotation + camera orbit yaw/pitch),
+back faces culled by camera-space normal, faces sorted far to
+near (painter's algorithm), flat-shaded by
+`normal . direction_to_light` plus a Blinn-Phong specular
+highlight, projected with a true per-vertex perspective divide,
+and a blurred shadow hull is cast along the light direction onto
+the ground plane. During `Camera.orbit` the solids really rotate:
+side and top faces appear with their own shading.
+
+Every shape takes these parameters:
+
+| Parameter | Meaning |
+|---|---|
+| `name` | Label (errors, debugging). |
+| `x`, `y` | **Centre** of the shape in scene pixels (y down). Unlike `Layer`, whose x/y is the top-left corner. |
+| `z` | Centre depth. Larger = farther. |
+| `width`, `height`, `depth` | Size in pixels along x, y, z. `Sphere`/`Cylinder` derive them from `radius` unless given (ellipsoid/elliptical). `Plane` ignores `depth`. |
+| `rotation_x`, `rotation_y`, `rotation_z` | Rotation in **degrees** around the centre, applied z then x then y. Positive `rotation_y` turns the left side toward the viewer; positive `rotation_x` tilts the top toward the viewer; positive `rotation_z` rolls clockwise. |
+| `rotation_x_speed`, `rotation_y_speed`, `rotation_z_speed` | Extra rotation in degrees per second (spin). Default 0. |
+| `color` | Base colour `(r, g, b)` / `"#RRGGBB"`; shortcut overriding `material.color`. |
+| `material` | A `Material`: `color`, `diffuse` 0..1 (default 0.85), `specular` 0..1 highlight strength (default 0.25), `shininess` (default 24), `opacity` 0..1, `edge_color` (default: darkened face colour), `edge_width` px (default 1; 0 for sphere/cylinder facets), `double_sided` (default `False`; `Plane` defaults `True`). |
+| `cast_shadow` | Cast the ground shadow. Default `True`. |
+| `shadow_ground_y` | World y of the ground plane. `None` = just below the shape. The projected shadow appears a bit above it on screen because it is cast away from the viewer. |
+| `shadow_opacity`, `shadow_blur` | Shadow darkness 0..1 (default 0.35) and blur radius px (default 18). |
+
+`Light(direction_to_light, intensity, ambient_intensity, color)`:
+`direction_to_light` points **from a surface toward the light**
+(x right, y down, z farther; default `(-0.45, -0.75, -0.55)` =
+upper-left, toward viewer). `intensity` multiplies diffuse +
+specular; `ambient_intensity` 0..1 is the brightness floor for
+faces turned away from the light.
 
 ### Typography (screen-space layers)
 
@@ -171,7 +231,7 @@ the camera, so moves chain. Moves apply in the order added.
 | `push` | `from_scale=1.0, to_scale=1.2` | Zoom/dolly in. |
 | `pull` | `from_scale=1.2, to_scale=1.0` | Zoom/dolly out. |
 | `pan` | `from_x, to_x, from_y, to_y` (pixels), `oscillation_amplitude=0, oscillation_angular_frequency=0.6, oscillation_phase=0` | Shift view; near layers shift more (parallax, per-layer `pan_factor`). With `oscillation_amplitude > 0`, adds continuous sway `amplitude * sin(angular_frequency * t + phase)` px, easing in over `duration` then oscillating on (handheld drift). |
-| `orbit` | `angle_degrees=38, pivot_z=60, separation_px_per_z=None, compress=None, height_compress=0.06, vertical_px_per_z=0.35, return_to_front=False, hold_duration=0, out_duration=None` | Side-oblique view: layers separate sideways by depth from `pivot_z`, width foreshortens by `compress` (default `1-cos(angle)`), thickness sides show. `hold_duration` holds the side view before returning. |
+| `orbit` | `angle_degrees=38, pivot_z=60, separation_px_per_z=None, compress=None, height_compress=0.06, vertical_px_per_z=0.35, pitch_degrees=20, return_to_front=False, hold_duration=0, out_duration=None` | Side-oblique view: flat layers separate sideways by depth from `pivot_z`, width foreshortens by `compress` (default `1-cos(angle)`), thickness sides show. **Geometry layers truly rotate** by `angle_degrees` yaw + `pitch_degrees` pitch around the pivot, revealing left and top faces. `hold_duration` holds the side view before returning. |
 | `hitchcock` | `subject_z=40, background_scale=2.0, foreground_scale=0.7, depth_curve=1.0, from_focal_length=None, to_focal_length=None, scale_by_z=None, damp_pan=False` | Dolly zoom: layer at `subject_z` keeps size/position, background stretches, foreground contracts. `scale_by_z={z: (from, to)}` gives exact per-depth scales (from applies before the move starts; depths between listed z interpolate) and overrides the curve parameters. `damp_pan=True` fades pan added before this move to zero during the zoom. Optional physical focal change, compensated so subject stays pinned. |
 | `focal` | `from_focal_length=600, to_focal_length=1200` | Change perspective focal length (pixels). Larger = flatter. |
 | `whip` | `distance_x=300, peak_scale=1.15` | Fast whip pan pulse, then back. |
@@ -191,6 +251,9 @@ back to 1). `render_scene` is an alias.
 ## Examples
 
 - `examples/custom_scene.py` — small scene from your own images.
+- `examples/geometry_scene.py` — Box/Sphere/Prism/Cylinder/Plane
+  solids plus a flat image card: push, true-rotation orbit
+  (side/top faces), Hitchcock zoom, ground shadows, 540x960.
 - `examples/replica_v6.py` — the full v6 scene rebuilt with the
   general API: aurora, ground grid, midground boxes, subject card,
   particles, title/subtitles/waveform, blueprint reveal, pan drift,
@@ -210,11 +273,21 @@ back to 1). `render_scene` is an alias.
 - **CPU only, pure Pillow.** No GPU. A 1080x1920 frame takes roughly
   1-2s on a small VM; use `render(..., workers=4)` for full videos.
   The Rust kernel is the planned fix; it does not exist yet.
-- **2.5D slabs, not true 3D.** Layers are flat pictures at xyz
-  positions with perspective projection, thickness extrusion, orbit
-  separation and depth blur. No 3D models/meshes, no rotation of a
-  layer's own plane in depth (orbit is a camera-side separation +
-  foreshortening effect), no lighting. Image-to-3D is not built in;
+- **Flat picture layers are 2.5D slabs.** They are pictures at xyz
+  positions with perspective projection, thickness extrusion and
+  orbit separation/foreshortening; a picture layer's own plane does
+  not rotate in depth. Geometry layers (Box/Sphere/Plane/Prism/
+  Cylinder) are real meshes with vertex rotation, face culling,
+  flat shading and ground shadows -- but see the next points.
+- **Geometry is flat-shaded software rendering.** One colour per
+  face (sphere/cylinder look faceted; no smooth per-vertex
+  shading), painter's-algorithm face sorting with **no per-pixel
+  depth buffer** (intersecting solids can interleave wrongly),
+  **no texture mapping** of images onto geometry faces, no
+  reflection/refraction, one directional light only, and shadows
+  are a blurred projected hull, not a shadow map (geometry does
+  not shadow itself or other solids). No arbitrary mesh/model
+  file loading (no OBJ/glTF), and image-to-3D is not built in;
   bring your own package and feed stratacam the resulting images.
 - **Hitchcock depth scales are artistic, not physical.** Subject
   pinning is exact and `scale_by_z` gives exact per-depth scales, but

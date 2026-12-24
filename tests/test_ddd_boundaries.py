@@ -11,7 +11,8 @@ The top-level stratacam/__init__.py facade and legacy_v6 are exempt.
 import ast
 from pathlib import Path
 
-DOMAINS = {"asset", "camera", "typography", "audio", "render", "shared"}
+DOMAINS = {"asset", "camera", "typography", "audio", "render",
+           "geometry", "shared"}
 PACKAGE = Path(__file__).parent.parent / "stratacam"
 
 

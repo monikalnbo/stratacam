@@ -153,3 +153,58 @@ def project_layer(x, y, z, width, height, frame_width, frame_height,
         width=screen_width, height=screen_height,
         depth_scale=depth_scale, perspective_scale=p_scale,
         blur_px=blur_for_depth(z, state))
+
+
+def orbit_rotate_point(point, pivot, yaw_degrees, pitch_degrees):
+    """Rotate a world point around a pivot for a camera orbit.
+
+    point / pivot: (x, y, z) scene pixels (y down, z farther).
+    yaw_degrees: positive yaw reveals the LEFT side of objects and
+        moves near points right, matching slab orbit separation.
+    pitch_degrees: positive pitch reveals TOP faces.
+    Yaw is applied first, then pitch, both around pivot.
+    Returns the point in camera space (same axis convention).
+    """
+    import math
+    x = point[0] - pivot[0]
+    y = point[1] - pivot[1]
+    z = point[2] - pivot[2]
+    if yaw_degrees:
+        angle = math.radians(yaw_degrees)
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        x, z = x * cos_a - z * sin_a, x * sin_a + z * cos_a
+    if pitch_degrees:
+        angle = math.radians(pitch_degrees)
+        cos_a, sin_a = math.cos(angle), math.sin(angle)
+        y, z = y * cos_a - z * sin_a, y * sin_a + z * cos_a
+    return (x + pivot[0], y + pivot[1], z + pivot[2])
+
+
+def project_point(point, frame_width, frame_height, focal_length,
+                  state, hitchcock_scale=1.0, pan_shift=(0.0, 0.0)):
+    """Project one camera-space point to screen (x, y) pixels.
+
+    True perspective divide: screen offset from frame centre is
+    scaled by focal / (focal + z), so nearer vertices of the same
+    solid project larger than farther ones. hitchcock_scale is a
+    uniform extra scale (dolly-zoom depth scale for the object).
+    pan_shift is added in screen pixels. Returns None when the
+    point is at/behind the camera plane (focal + z <= 1).
+    """
+    focal = state.focal_length or focal_length
+    if focal + point[2] <= 1.0:
+        return None
+    p_scale = perspective_scale(point[2], focal)
+    if state.hitchcock > 0 and state.focal_length:
+        subject_now = perspective_scale(state.hitchcock_subject_z,
+                                        focal)
+        subject_ref = perspective_scale(state.hitchcock_subject_z,
+                                        focal_length)
+        compensated = p_scale * subject_ref / subject_now
+        base = perspective_scale(point[2], focal_length)
+        p_scale = lerp(base, compensated, state.hitchcock)
+    scale = p_scale * state.scale * hitchcock_scale
+    return (frame_width / 2
+            + (point[0] - frame_width / 2) * scale + pan_shift[0],
+            frame_height / 2
+            + (point[1] - frame_height / 2) * scale + pan_shift[1])

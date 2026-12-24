@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from ..geometry import Geometry
 from .contracts import DrawContext
 
 
@@ -66,6 +67,13 @@ class Layer:
         or panel_opacity > 0 to be visible in practice).
     static: True if a draw callback always returns the same picture;
         it is cached instead of redrawn. Image layers always cache.
+    geometry: a stratacam.geometry shape (Box/Sphere/Plane/Prism/
+        Cylinder...) instead of a flat picture. The geometry's own
+        centre x/y/z, size, rotation and material are authoritative
+        (layer x/y are ignored); layer opacity/reveal_at/shadow
+        still apply, and sorting uses geometry.z. Pass geometry
+        OR image/draw, not both -- there is no texture mapping of
+        an image onto geometry faces.
     """
 
     name: str
@@ -96,6 +104,7 @@ class Layer:
     blueprint_label_y: float = None
     shadow: bool = True
     static: bool = False
+    geometry: object = None
     _image_cache: object = field(default=None, repr=False, compare=False)
     _content_cache: dict = field(default_factory=dict, repr=False,
                                  compare=False)
@@ -112,13 +121,30 @@ class Layer:
             raise ValueError(f"Layer {self.name!r}: width must be > 0")
         if self.height is not None and self.height <= 0:
             raise ValueError(f"Layer {self.name!r}: height must be > 0")
+        if self.geometry is not None:
+            if not isinstance(self.geometry, Geometry):
+                raise TypeError(
+                    f"Layer {self.name!r}: geometry must be a "
+                    f"stratacam geometry shape (Box/Sphere/Plane/"
+                    f"Prism/Cylinder...), got "
+                    f"{type(self.geometry).__name__}")
+            if self.image is not None or self.draw is not None:
+                raise ValueError(
+                    f"Layer {self.name!r}: pass geometry or "
+                    "image/draw, not both (no texture mapping of "
+                    "images onto geometry faces)")
+            if self.width is None:
+                self.width = self.geometry.width
+            if self.height is None:
+                self.height = self.geometry.height
         if self.image is not None and self.draw is not None:
             raise ValueError(
                 f"Layer {self.name!r}: pass image or draw, not both")
-        if self.image is None and self.draw is None:
+        if self.image is None and self.draw is None \
+                and self.geometry is None:
             raise ValueError(
-                f"Layer {self.name!r}: pass image=... or draw=... "
-                "(or use text_layer(...) for text)")
+                f"Layer {self.name!r}: pass image=..., draw=... or "
+                "geometry=... (or use text_layer(...) for text)")
         if self.fit not in ("cover", "contain", "stretch"):
             raise ValueError(
                 f"Layer {self.name!r}: fit must be 'cover', 'contain' "

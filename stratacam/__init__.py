@@ -1,6 +1,6 @@
 """stratacam: PSD-like layered video / camera engine.
 
-DDD layout -- five domains, each with a frozen interface contract in
+DDD layout -- six domains, each with a frozen interface contract in
 its ``contracts.py``; domains communicate only through each other's
 public ``__init__`` exports:
 
@@ -8,7 +8,10 @@ public ``__init__`` exports:
 - ``stratacam.camera``: Camera moves + perspective projection.
 - ``stratacam.typography``: text / karaoke subtitle / waveform layers.
 - ``stratacam.audio``: audio tracks + subtitle segments.
-- ``stratacam.render``: compositor (thick slabs, blueprint) + encoder.
+- ``stratacam.geometry``: Box/Cube/Sphere/Plane/Prism/Cylinder
+  solids, materials, directional light, flat shading.
+- ``stratacam.render``: compositor (thick slabs, geometry
+  rasterisation, blueprint) + encoder.
 - ``stratacam.shared``: shared kernel (easing/color helpers only).
 - ``stratacam.legacy_v6``: original hardcoded v6 sample, kept working.
 
@@ -36,11 +39,15 @@ from .audio import (AudioTrack, SilentAudioTrack, SubtitleSegment,
 from .camera import (Camera, CameraState, ProjectedRect,
                      parallax_factor, perspective_scale,
                      project_layer, world_bounds_for_screen)
+from .geometry import (Box, Cube, Cylinder, Face, Geometry, Light,
+                       Material, Mesh, Plane, Prism, Sphere,
+                       face_normal, rotate_point, shade_color,
+                       transform_vertices)
 from .legacy_v6 import REGIONS, Region, camera, frame, render_video
 from .render import compose_frame, render, render_scene
 from .typography import get_font, subtitle_layer, text_layer, waveform_layer
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = [
     # asset
     "Scene", "Layer", "DrawContext",
@@ -52,6 +59,11 @@ __all__ = [
     # audio
     "AudioTrack", "SubtitleSegment", "WavAudioTrack",
     "SilentAudioTrack", "SyntheticVoiceTrack",
+    # geometry
+    "Geometry", "Box", "Cube", "Sphere", "Plane", "Prism",
+    "Cylinder", "Mesh", "Face", "Material", "Light",
+    "transform_vertices", "rotate_point", "face_normal",
+    "shade_color",
     # render
     "render", "render_scene", "compose_frame",
     # legacy v6 sample
