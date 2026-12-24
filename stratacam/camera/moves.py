@@ -54,10 +54,29 @@ class Camera:
                          from_scale=from_scale, to_scale=to_scale)
 
     def pan(self, start=0.0, duration=2.0, from_x=0.0, to_x=0.0,
-            from_y=0.0, to_y=0.0):
-        """Shift the view by pixels. Near layers shift more (parallax)."""
-        return self._add("pan", start, duration, from_x=from_x, to_x=to_x,
-                         from_y=from_y, to_y=to_y)
+            from_y=0.0, to_y=0.0, oscillation_amplitude=0.0,
+            oscillation_angular_frequency=0.6,
+            oscillation_phase=0.0):
+        """Shift the view by pixels. Near layers shift more (parallax).
+
+        from_x/to_x, from_y/to_y: linear pan in pixels over duration.
+        oscillation_amplitude: if > 0, add a continuous sideways sway
+            amplitude * sin(angular_frequency * time + phase) pixels.
+            The sway eases in over duration, then keeps oscillating
+            (it does not stop at start + duration). This is the slow
+            handheld drift used while layers are assembled.
+        oscillation_angular_frequency: radians per second (0.6 is a
+            slow drift, one full sway about every 10 seconds).
+        oscillation_phase: phase offset in radians.
+        Per-layer shift = pan * layer.pan_factor (or the default
+        parallax factor when pan_factor is None).
+        """
+        return self._add(
+            "pan", start, duration, from_x=from_x, to_x=to_x,
+            from_y=from_y, to_y=to_y,
+            oscillation_amplitude=oscillation_amplitude,
+            oscillation_angular_frequency=oscillation_angular_frequency,
+            oscillation_phase=oscillation_phase)
 
     def orbit(self, start=0.0, duration=2.0, angle_degrees=38.0,
               pivot_z=60.0, separation_px_per_z=None, compress=None,
@@ -96,7 +115,8 @@ class Camera:
     def hitchcock(self, start=0.0, duration=2.0, subject_z=40.0,
                   background_scale=2.0, foreground_scale=0.7,
                   depth_curve=1.0, from_focal_length=None,
-                  to_focal_length=None):
+                  to_focal_length=None, scale_by_z=None,
+                  damp_pan=False):
         """Dolly zoom (Hitchcock): subject keeps its size, depth stretches.
 
         subject_z: depth pinned to constant screen size/position.
@@ -108,13 +128,30 @@ class Camera:
         from_focal_length / to_focal_length: optional physical focal
             length change (pixels) during the move, compensated so the
             subject still does not change size.
+        scale_by_z: exact per-depth scales, dict {z: (from, to)}.
+            Overrides background/foreground/depth_curve. from applies
+            at all times before the move (so a background can sit at
+            1.25 before the zoom and stretch to 2.85 during it);
+            depths between listed z values interpolate linearly.
+            Example: {100: (1.25, 2.85), 60: (1.15, 1.90),
+                      40: (1.0, 1.0), 10: (1.15, 0.72)}
+        damp_pan: fade any pan added BEFORE this move to zero as the
+            dolly zoom progresses, so the shot settles front-on.
         """
+        exact = None
+        if scale_by_z is not None:
+            exact = tuple(sorted(
+                (float(z), float(pair[0]), float(pair[1]))
+                for z, pair in scale_by_z.items()))
+            if not exact:
+                raise ValueError("hitchcock: scale_by_z must not be empty")
         return self._add(
             "hitchcock", start, duration, subject_z=subject_z,
             background_scale=background_scale,
             foreground_scale=foreground_scale, depth_curve=depth_curve,
             from_focal_length=from_focal_length,
-            to_focal_length=to_focal_length)
+            to_focal_length=to_focal_length, scale_by_z=exact,
+            damp_pan=damp_pan)
 
     def focal(self, start=0.0, duration=2.0, from_focal_length=600.0,
               to_focal_length=1200.0):
@@ -165,15 +202,27 @@ class Camera:
         """CameraState at a given time in seconds."""
         values = {}
         for move in self.moves:
+            p = move.params
             if time_seconds < move.start:
+                # Exact hitchcock scales apply their from_scale even
+                # before the move starts (background sits stretched).
+                if move.kind == "hitchcock" and p.get("scale_by_z"):
+                    values.update(
+                        hitchcock=0.0,
+                        hitchcock_subject_z=p["subject_z"],
+                        hitchcock_scale_by_z=p["scale_by_z"])
                 continue
             progress = move.progress_at(time_seconds)
             eased = ease_in_out(progress)
-            p = move.params
             if move.kind in ("push", "pull"):
                 values["scale"] = lerp(p["from_scale"], p["to_scale"], eased)
             elif move.kind == "pan":
-                values["pan_x"] = lerp(p["from_x"], p["to_x"], eased)
+                pan_x = lerp(p["from_x"], p["to_x"], eased)
+                if p.get("oscillation_amplitude"):
+                    pan_x += p["oscillation_amplitude"] * math.sin(
+                        p["oscillation_angular_frequency"] * time_seconds
+                        + p["oscillation_phase"]) * eased
+                values["pan_x"] = pan_x
                 values["pan_y"] = lerp(p["from_y"], p["to_y"], eased)
             elif move.kind == "orbit":
                 amount = self._orbit_amount(move, time_seconds)
@@ -191,7 +240,13 @@ class Camera:
                     hitchcock_subject_z=p["subject_z"],
                     hitchcock_background_scale=p["background_scale"],
                     hitchcock_foreground_scale=p["foreground_scale"],
-                    hitchcock_depth_curve=p["depth_curve"])
+                    hitchcock_depth_curve=p["depth_curve"],
+                    hitchcock_scale_by_z=p.get("scale_by_z"))
+                if p.get("damp_pan"):
+                    values["pan_x"] = values.get("pan_x", 0.0) \
+                        * (1.0 - eased)
+                    values["pan_y"] = values.get("pan_y", 0.0) \
+                        * (1.0 - eased)
                 if p["from_focal_length"] and p["to_focal_length"]:
                     values["focal_length"] = lerp(
                         p["from_focal_length"], p["to_focal_length"], eased)

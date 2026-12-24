@@ -34,8 +34,8 @@ from .asset import DrawContext, Layer, Scene
 from .audio import (AudioTrack, SilentAudioTrack, SubtitleSegment,
                     SyntheticVoiceTrack, WavAudioTrack)
 from .camera import (Camera, CameraState, ProjectedRect,
-                     perspective_scale, project_layer,
-                     world_bounds_for_screen)
+                     parallax_factor, perspective_scale,
+                     project_layer, world_bounds_for_screen)
 from .legacy_v6 import REGIONS, Region, camera, frame, render_video
 from .render import compose_frame, render, render_scene
 from .typography import get_font, subtitle_layer, text_layer, waveform_layer
@@ -46,7 +46,7 @@ __all__ = [
     "Scene", "Layer", "DrawContext",
     # camera
     "Camera", "CameraState", "ProjectedRect", "project_layer",
-    "perspective_scale", "world_bounds_for_screen",
+    "perspective_scale", "world_bounds_for_screen", "parallax_factor",
     # typography
     "text_layer", "subtitle_layer", "waveform_layer", "get_font",
     # audio

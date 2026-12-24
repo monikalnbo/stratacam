@@ -1,7 +1,9 @@
 __pycache__/
 *.pyc
 *.mp4
-examples/assets/
+examples/assets/*
+!examples/assets/voice.wav
+!examples/assets/voice-timeline.json
 *.egg-info/
 .venv/
 .pytest_cache/

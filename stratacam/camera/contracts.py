@@ -31,6 +31,10 @@ class CameraState:
     hitchcock_background_scale: content/layer scale far behind subject.
     hitchcock_foreground_scale: content/layer scale in front of subject.
     hitchcock_depth_curve: exponent shaping scale vs depth distance.
+    hitchcock_scale_by_z: exact per-depth scales as a tuple of
+        (z, from_scale, to_scale), or None for the curve model.
+        from_scale applies before the move starts, to_scale at full
+        effect; depths between listed z values interpolate.
     focal_length: perspective focal length in pixels, or None to use
         the scene default. Larger = flatter (less perspective).
     focus_z: depth that stays sharp, or None for no depth blur.
@@ -52,6 +56,7 @@ class CameraState:
     hitchcock_background_scale: float = 2.0
     hitchcock_foreground_scale: float = 0.7
     hitchcock_depth_curve: float = 1.0
+    hitchcock_scale_by_z: tuple = None
     focal_length: float = None
     focus_z: float = None
     max_blur_px: float = 0.0

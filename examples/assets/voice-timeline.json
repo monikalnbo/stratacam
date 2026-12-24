@@ -1,0 +1,26 @@
+{
+  "tts": "edge-tts zh-CN-XiaoxiaoNeural rate+8%",
+  "totalSec": 11.35,
+  "timeline": [
+    {
+      "start": 0.4,
+      "end": 2.7,
+      "text": "每一层都是独立组件"
+    },
+    {
+      "start": 2.95,
+      "end": 5.28,
+      "text": "改波浪，不用动字幕"
+    },
+    {
+      "start": 5.53,
+      "end": 7.86,
+      "text": "改排版，不用动声音"
+    },
+    {
+      "start": 8.11,
+      "end": 10.75,
+      "text": "像 PSD 一样，叠起来"
+    }
+  ]
+}

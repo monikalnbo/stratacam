@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from ..asset import DrawContext
-from ..camera import project_layer
+from ..camera import parallax_factor, project_layer
 from ..shared import parse_color
 from .blueprint import draw_blueprint
 from .slab import draw_slab
@@ -48,20 +48,29 @@ def _content_for_layer(scene, layer, time_seconds, state, rect):
         frame_height=scene.height)
     if layer.camera_mode == "content" and not layer.screen_space:
         content = layer.content_at(time_seconds, width, height, context)
+        if not layer.apply_camera_to_content:
+            return content.resize(
+                (max(1, round(rect.width)), max(1, round(rect.height))),
+                Image.BILINEAR)
         scale = rect.depth_scale
-        if scale != 1.0:
+        parallax = parallax_factor(layer.z, layer.pan_factor)
+        # Pan is in screen pixels; content is in world pixels, which
+        # shrink by perspective_scale when placed on screen.
+        shift_x = state.pan_x * parallax / rect.perspective_scale
+        shift_y = state.pan_y * parallax / rect.perspective_scale
+        if scale != 1.0 or shift_x or shift_y:
+            center_x, center_y = layer.content_center or (
+                width / 2, height / 2)
             scaled = content.resize(
                 (max(1, round(width * scale)),
-                 max(1, round(height * scale))), Image.BILINEAR)
+                 max(1, round(height * scale))), Image.BILINEAR) \
+                if scale != 1.0 else content
             canvas = Image.new("RGBA", (round(width), round(height)),
                                (0, 0, 0, 0))
-            parallax = max(0.2, min(1.2, 1.2 - layer.z / 100.0))
             canvas.alpha_composite(
                 scaled,
-                (round((width - scaled.width) / 2
-                       + state.pan_x * parallax),
-                 round((height - scaled.height) / 2
-                       + state.pan_y * parallax)))
+                (round(center_x - center_x * scale + shift_x),
+                 round(center_y - center_y * scale + shift_y)))
             content = canvas
         return content.resize(
             (max(1, round(rect.width)), max(1, round(rect.height))),
@@ -87,7 +96,8 @@ def compose_frame(scene, time_seconds):
             layer.x, layer.y, layer.z, width, height,
             scene.width, scene.height, scene.focal_length, state,
             apply_hitchcock_to_rect=layer.camera_mode == "layer",
-            apply_pan_to_rect=layer.camera_mode == "layer")
+            apply_pan_to_rect=layer.camera_mode == "layer",
+            pan_factor=layer.pan_factor)
         content = _content_for_layer(scene, layer, time_seconds, state,
                                      rect)
         if rect.blur_px >= 0.5:

@@ -90,7 +90,7 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 
 `scene.frame(time_seconds)` renders one frame, returns a PIL Image.
 
-### `Layer(name, x, y, z, width, height, bounds, image, draw, thickness, color, panel_opacity, corner_radius, opacity, fit, reveal_at, reveal_duration, camera_mode, screen_space, show_depth_label, blueprint, blueprint_label_x, blueprint_label_y, shadow, static)`
+### `Layer(name, x, y, z, width, height, bounds, image, draw, thickness, color, panel_opacity, corner_radius, opacity, fit, reveal_at, reveal_duration, camera_mode, pan_factor, content_center, apply_camera_to_content, screen_space, show_depth_label, blueprint, blueprint_label_x, blueprint_label_y, shadow, static)`
 
 | Parameter | Meaning |
 |---|---|
@@ -110,6 +110,9 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `reveal_at` | Seconds when the layer starts fading in. Before that it is invisible. Default 0. |
 | `reveal_duration` | Fade-in length in seconds. Default 0.6. |
 | `camera_mode` | `"layer"` (default): camera moves/scales the whole slab. `"content"`: slab stays fixed like a window, picture inside pans/scales (PSD region behaviour). |
+| `pan_factor` | Pan shift multiplier for this layer (screen px shifted = pan x factor). Near layers usually larger (foreground 1.6, background 0.3). `None` = default depth parallax. |
+| `content_center` | `(x, y)` in content pixels that content scaling grows around (`camera_mode="content"`). `None` = content center. Set to the vanishing point inside the layer so depths stretch around one point. |
+| `apply_camera_to_content` | `camera_mode="content"` only. `True` (default): compositor scales/shifts picture by depth scale and pan. `False`: picture used as drawn; draw callback handles camera via `context.camera`/`context.depth_scale` (for non-uniform transforms, e.g. ground grid with fixed horizon). |
 | `screen_space` | `True` for titles/subtitles: glued to screen, ignores perspective/orbit/hitchcock; x/y/width/height are screen pixels. |
 | `show_depth_label` | Show `name z=..` tag in side-oblique view. |
 | `blueprint` | Include in blueprint outline view. Default `True`. |
@@ -123,7 +126,7 @@ returns the world `(x, y, width, height)` to pass to `Layer`.
 
 ### Typography (screen-space layers)
 
-`text_layer(name, text, x, y, z=0, width, height, bounds, font_size, color, align, opacity, bold)`
+`text_layer(name, text, x, y, z=0, width, height, bounds, font_size, color, align, opacity, bold, vertical_align)`
 
 | Parameter | Meaning |
 |---|---|
@@ -131,6 +134,7 @@ returns the world `(x, y, width, height)` to pass to `Layer`.
 | `x`, `y`, `width`, `height` | Screen rectangle. `bounds` is shorthand. |
 | `font_size` | Pixels. `color`: `(r,g,b)`/`(r,g,b,a)`/`"#RRGGBB"`. |
 | `align` | `"left"`, `"center"` (default) or `"right"`. `bold`: bold font if available. |
+| `vertical_align` | `"top"`, `"center"` (default) or `"bottom"` inside the rectangle. `"top"` puts the text top at `y`. |
 
 `subtitle_layer(name, segments, x, y, z=0, width, height, bounds, font_size, color, karaoke_color, background_color, progress_color, hold_seconds)`
 
@@ -166,9 +170,9 @@ the camera, so moves chain. Moves apply in the order added.
 |---|---|---|
 | `push` | `from_scale=1.0, to_scale=1.2` | Zoom/dolly in. |
 | `pull` | `from_scale=1.2, to_scale=1.0` | Zoom/dolly out. |
-| `pan` | `from_x, to_x, from_y, to_y` (pixels) | Shift view; near layers shift more (parallax). |
+| `pan` | `from_x, to_x, from_y, to_y` (pixels), `oscillation_amplitude=0, oscillation_angular_frequency=0.6, oscillation_phase=0` | Shift view; near layers shift more (parallax, per-layer `pan_factor`). With `oscillation_amplitude > 0`, adds continuous sway `amplitude * sin(angular_frequency * t + phase)` px, easing in over `duration` then oscillating on (handheld drift). |
 | `orbit` | `angle_degrees=38, pivot_z=60, separation_px_per_z=None, compress=None, height_compress=0.06, vertical_px_per_z=0.35, return_to_front=False, hold_duration=0, out_duration=None` | Side-oblique view: layers separate sideways by depth from `pivot_z`, width foreshortens by `compress` (default `1-cos(angle)`), thickness sides show. `hold_duration` holds the side view before returning. |
-| `hitchcock` | `subject_z=40, background_scale=2.0, foreground_scale=0.7, depth_curve=1.0, from_focal_length=None, to_focal_length=None` | Dolly zoom: layer at `subject_z` keeps size/position, background stretches, foreground contracts. Optional physical focal change, compensated so subject stays pinned. |
+| `hitchcock` | `subject_z=40, background_scale=2.0, foreground_scale=0.7, depth_curve=1.0, from_focal_length=None, to_focal_length=None, scale_by_z=None, damp_pan=False` | Dolly zoom: layer at `subject_z` keeps size/position, background stretches, foreground contracts. `scale_by_z={z: (from, to)}` gives exact per-depth scales (from applies before the move starts; depths between listed z interpolate) and overrides the curve parameters. `damp_pan=True` fades pan added before this move to zero during the zoom. Optional physical focal change, compensated so subject stays pinned. |
 | `focal` | `from_focal_length=600, to_focal_length=1200` | Change perspective focal length (pixels). Larger = flatter. |
 | `whip` | `distance_x=300, peak_scale=1.15` | Fast whip pan pulse, then back. |
 | `breathing` | `amplitude=0.03, period=2.0` | Slow oscillating zoom. |
@@ -189,8 +193,15 @@ back to 1). `render_scene` is an alias.
 - `examples/custom_scene.py` — small scene from your own images.
 - `examples/replica_v6.py` — the full v6 scene rebuilt with the
   general API: aurora, ground grid, midground boxes, subject card,
-  particles, title/subtitles/waveform, blueprint reveal, side-oblique
-  orbit, Hitchcock zoom, 1080x1920.
+  particles, title/subtitles/waveform, blueprint reveal, pan drift,
+  side-oblique orbit, exact-scale Hitchcock zoom, 1080x1920, with
+  real edge-tts voice (`examples/assets/voice.wav`, AAC track,
+  waveform RMS follows the voice).
+- `examples/make_voice.py` — regenerates that voiceover with
+  edge-tts (`pip install edge-tts`, needs network): voice
+  `zh-CN-XiaoxiaoNeural` rate +8%, writes `examples/assets/voice.wav`
+  and `voice-timeline.json`. The generated files are committed, so
+  the replica runs with voice from a fresh clone without edge-tts.
 - `examples/render_v6.py` — original hardcoded v6 sample
   (`stratacam.legacy_v6`), kept working for comparison.
 
@@ -205,15 +216,17 @@ back to 1). `render_scene` is an alias.
   layer's own plane in depth (orbit is a camera-side separation +
   foreshortening effect), no lighting. Image-to-3D is not built in;
   bring your own package and feed stratacam the resulting images.
-- **Hitchcock is stylized.** Subject pinning is exact, but the
-  background/foreground stretch is an artistic depth scale curve
-  (`background_scale`/`foreground_scale`/`depth_curve`), because the
-  z units are arbitrary; it is not a physical dolly+zoom simulation
-  unless you also animate focal length.
+- **Hitchcock depth scales are artistic, not physical.** Subject
+  pinning is exact and `scale_by_z` gives exact per-depth scales, but
+  the z units are arbitrary, so it is not a physical dolly+zoom
+  simulation unless you also animate focal length.
 - **No video layers.** `image` is a still picture; moving content
   must come from a `draw` callback.
-- **No TTS.** Subtitles/waveform need your own voice wav
-  (`WavAudioTrack`) or the synthetic envelope for demos.
+- **No built-in TTS in the library.** Subtitles/waveform need a
+  voice wav (`WavAudioTrack`) or the synthetic envelope for demos.
+  The replica example ships an edge-tts voice and
+  `examples/make_voice.py` to regenerate it; edge-tts is an example
+  dependency only, not a library dependency.
 - **No transitions/effects library** beyond the camera moves above.
 - **Not on PyPI yet.** Install from the cloned repo (`pip install -e .`).
 - Pan/orbit can reveal the scene background at frame edges if layers

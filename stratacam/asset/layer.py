@@ -40,6 +40,21 @@ class Layer:
     camera_mode: "layer" (default) = camera moves/scales the whole
         slab. "content" = slab stays fixed like a window and the
         picture inside pans/scales (PSD region behaviour).
+    pan_factor: how much camera pan shifts this layer, as a
+        multiplier (screen pixels shifted = pan * pan_factor).
+        Near layers usually get a larger factor (foreground 1.6,
+        background 0.3). None = default depth-based parallax.
+    content_center: (x, y) in content pixels that content scaling
+        (camera_mode="content") grows around. None = content center.
+        Set it to the scene vanishing point inside the layer so
+        background/midground stretch around the same point.
+    apply_camera_to_content: camera_mode="content" only. True
+        (default) = compositor scales/shifts the picture by the
+        camera depth scale and pan. False = picture is used as
+        drawn; the draw callback handles the camera itself via
+        context.camera / context.depth_scale (needed when the
+        content transform is not a uniform scale, e.g. a ground
+        grid whose horizon stays fixed while spacing stretches).
     screen_space: True for titles/subtitles: glued to the screen,
         ignores perspective/orbit/hitchcock. x/y/width/height are
         then plain screen pixels.
@@ -71,6 +86,9 @@ class Layer:
     reveal_at: float = 0.0
     reveal_duration: float = 0.6
     camera_mode: str = "layer"
+    pan_factor: float = None
+    content_center: tuple = None
+    apply_camera_to_content: bool = True
     screen_space: bool = False
     show_depth_label: bool = False
     blueprint: bool = True

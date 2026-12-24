@@ -17,7 +17,8 @@ def _position(bounds, x, y, width, height):
 
 def text_layer(name, text, x=0.0, y=0.0, z=0.0, width=None, height=None,
                bounds=None, font_size=48, color=(255, 255, 255, 255),
-               align="center", opacity=1.0, bold=True):
+               align="center", opacity=1.0, bold=True,
+               vertical_align="center"):
     """A Layer showing text, glued to the screen.
 
     name: layer label. text: string, or callable(time_seconds) -> str
@@ -27,7 +28,12 @@ def text_layer(name, text, x=0.0, y=0.0, z=0.0, width=None, height=None,
     z: depth, normally 0 (front). font_size: pixels.
     color: (r, g, b) / (r, g, b, a) / "#RRGGBB".
     align: "left", "center" or "right". bold: bold font if available.
+    vertical_align: "top", "center" or "bottom" inside the rectangle.
     """
+    if vertical_align not in ("top", "center", "bottom"):
+        raise ValueError(
+            f"text_layer {name!r}: vertical_align must be 'top', "
+            f"'center' or 'bottom', got {vertical_align!r}")
     if align not in ("left", "center", "right"):
         raise ValueError(
             f"text_layer {name!r}: align must be 'left', 'center' or "
@@ -51,7 +57,12 @@ def text_layer(name, text, x=0.0, y=0.0, z=0.0, width=None, height=None,
             text_x = layer_width - text_width - box[0]
         else:
             text_x = (layer_width - text_width) // 2 - box[0]
-        text_y = (layer_height - text_height) // 2 - box[1]
+        if vertical_align == "top":
+            text_y = 0
+        elif vertical_align == "bottom":
+            text_y = layer_height - text_height - box[1]
+        else:
+            text_y = (layer_height - text_height) // 2 - box[1]
         pen.multiline_text((text_x, text_y), content, font=typeface,
                            fill=rgba, align=align)
         return picture

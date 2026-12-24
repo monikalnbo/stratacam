@@ -37,7 +37,27 @@ def world_bounds_for_screen(screen_bounds, z, focal_length,
 
 
 def hitchcock_depth_scale(z, state):
-    """Hitchcock scale at depth z: 1.0 at subject, stretched behind."""
+    """Hitchcock scale at depth z: 1.0 at subject, stretched behind.
+
+    With scale_by_z, listed depths get their exact from->to scale
+    (from applies even at hitchcock=0, before the move); depths
+    between listed values interpolate linearly in z.
+    """
+    if state.hitchcock_scale_by_z:
+        entries = state.hitchcock_scale_by_z
+        if z <= entries[0][0]:
+            _, from_scale, to_scale = entries[0]
+        elif z >= entries[-1][0]:
+            _, from_scale, to_scale = entries[-1]
+        else:
+            for (z0, from0, to0), (z1, from1, to1) in zip(
+                    entries, entries[1:]):
+                if z0 <= z <= z1:
+                    fraction = (z - z0) / (z1 - z0) if z1 > z0 else 0.0
+                    from_scale = lerp(from0, from1, fraction)
+                    to_scale = lerp(to0, to1, fraction)
+                    break
+        return lerp(from_scale, to_scale, state.hitchcock)
     if state.hitchcock <= 0:
         return 1.0
     distance = clamp(abs(z - state.hitchcock_subject_z) / 60.0)
@@ -58,9 +78,17 @@ def blur_for_depth(z, state):
     return state.max_blur_px * clamp(abs(z - state.focus_z) / 60.0)
 
 
+def parallax_factor(z, pan_factor=None):
+    """Pan shift multiplier for a depth. pan_factor overrides default."""
+    if pan_factor is not None:
+        return pan_factor
+    return clamp(1.2 - z / 100.0, 0.2, 1.2)
+
+
 def project_layer(x, y, z, width, height, frame_width, frame_height,
                   focal_length, state, screen_space=False,
-                  apply_hitchcock_to_rect=True, apply_pan_to_rect=True):
+                  apply_hitchcock_to_rect=True, apply_pan_to_rect=True,
+                  pan_factor=None):
     """Project one layer to its screen rectangle under a CameraState.
 
     screen_space layers (titles/subtitles) ignore perspective, orbit
@@ -69,6 +97,8 @@ def project_layer(x, y, z, width, height, frame_width, frame_height,
     camera_mode="content" layers, whose slab stays fixed while the
     picture inside it moves/scales (depth_scale still reports how
     much the content should scale).
+    pan_factor: this layer's pan multiplier (near layers usually
+    larger). None uses the default depth-based parallax factor.
     """
     depth_scale = hitchcock_depth_scale(z, state)
     if screen_space:
@@ -106,7 +136,7 @@ def project_layer(x, y, z, width, height, frame_width, frame_height,
         width_scale *= 1.0 - state.orbit_compress * state.orbit
         height_scale *= 1.0 - state.orbit_height_compress * state.orbit
 
-    parallax = clamp(1.2 - z / 100.0, 0.2, 1.2)
+    parallax = parallax_factor(z, pan_factor)
     pan_x = state.pan_x * parallax if apply_pan_to_rect else 0.0
     pan_y = state.pan_y * parallax if apply_pan_to_rect else 0.0
     center_x = frame_width / 2 + (x + width / 2 - frame_width / 2) * p_scale \
