@@ -26,18 +26,52 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 BASE = Path(__file__).parent
 W, H, FPS, DUR = 1080, 1920, 30, 11.35
-FONT_B = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
-FONT_R = '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
-def font(s, b=True): return ImageFont.truetype(FONT_B if b else FONT_R, s)
+_FONT_CANDIDATES = [
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+    '/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc',
+    'C:/Windows/Fonts/msyhbd.ttc',
+    'C:/Windows/Fonts/msyh.ttc',
+]
+_FONT_R_CANDIDATES = [
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
+    'C:/Windows/Fonts/msyh.ttc',
+]
+def _first_existing(paths):
+    for p in paths:
+        if Path(p).exists():
+            return p
+    return None
+FONT_B = _first_existing(_FONT_CANDIDATES)
+FONT_R = _first_existing(_FONT_R_CANDIDATES) or FONT_B
+def font(s, b=True):
+    path = FONT_B if b else FONT_R
+    return ImageFont.truetype(path, s) if path else ImageFont.load_default()
 def clamp(t): return max(0.0, min(1.0, t))
 def easeio(t): t = clamp(t); return t * t * (3 - 2 * t)
 def lerp(a, b, t): return a + (b - a) * t
 
-TIMELINE = json.loads((BASE / 'voice-timeline.json').read_text())['timeline']
-with wave.open(str(BASE / 'voice.wav')) as wf:
-    sr = wf.getframerate(); raw = wf.readframes(wf.getnframes()); ch = wf.getnchannels()
-_audio = np.frombuffer(raw, dtype=np.int16).astype(float) / 32768
-if ch == 2: _audio = _audio.reshape(-1, 2).mean(1)
+# Self-contained defaults: the example must run from a fresh clone with no
+# voice assets. Drop voice-timeline.json / voice.wav next to this file to
+# override with a real voiceover.
+_DEFAULT_TIMELINE = [
+    {"start": 0.4, "end": 2.704, "text": "每一层都是独立组件"},
+    {"start": 2.954, "end": 5.282, "text": "改波浪，不用动字幕"},
+    {"start": 5.532, "end": 7.86, "text": "改排版，不用动声音"},
+    {"start": 8.11, "end": 10.75, "text": "像 PSD 一样，叠起来"},
+]
+_timeline_path = BASE / 'voice-timeline.json'
+TIMELINE = (json.loads(_timeline_path.read_text())['timeline']
+            if _timeline_path.exists() else _DEFAULT_TIMELINE)
+_voice_path = BASE / 'voice.wav'
+if _voice_path.exists():
+    with wave.open(str(_voice_path)) as wf:
+        sr = wf.getframerate(); raw = wf.readframes(wf.getnframes()); ch = wf.getnchannels()
+    _audio = np.frombuffer(raw, dtype=np.int16).astype(float) / 32768
+    if ch == 2: _audio = _audio.reshape(-1, 2).mean(1)
+else:
+    sr = 24000
+    _audio = np.zeros(int(sr * DUR))
 def rms(t):
     i = int(t * sr); seg = _audio[max(0, i - 1200):i + 1200]
     return float(np.sqrt(np.mean(seg ** 2))) if len(seg) else 0.0
@@ -338,12 +372,22 @@ def frame(t):
     img.alpha_composite(draw_typography(t, cam))
     return img.convert('RGB').tobytes()
 
+def _ffmpeg_exe():
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return 'ffmpeg'
+
 if __name__ == '__main__':
     out = BASE / 'sample-layered-v6.mp4'
-    cmd = ['ffmpeg', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
-           '-r', str(FPS), '-i', '-', '-i', str(BASE / 'mix.wav'),
-           '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-preset', 'medium',
-           '-c:a', 'aac', '-shortest', str(out)]
+    cmd = [_ffmpeg_exe(), '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
+           '-r', str(FPS), '-i', '-']
+    _mix = BASE / 'mix.wav'
+    if _mix.exists():
+        cmd += ['-i', str(_mix), '-c:a', 'aac', '-shortest']
+    cmd += ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '19', '-preset', 'medium',
+            str(out)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
     times = [i / FPS for i in range(int(FPS * DUR))]
     with Pool(4) as pool:
