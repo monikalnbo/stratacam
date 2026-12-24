@@ -1,0 +1,22 @@
+APACHENC-1.0 — Apache License 2.0 + NO CLAUDE
+Copyright (c) 2026 lnbo and contributors
+
+This product is licensed under APACHENC-1.0, which consists of
+the Apache License, Version 2.0, together with the NO CLAUDE
+Exclusion. The Apache License 2.0 grant applies to everyone
+except the Excluded Parties defined in Part B of the LICENSE
+file: Anthropic, PBC, its affiliates, its officers, employees,
+and contractors acting on its behalf, and its systems
+including Claude, Claude Code, ClaudeBot, Claude-Web,
+Claude-User, Claude-SearchBot, and anthropic-ai.
+
+No rights are granted to Excluded Parties. Crawling,
+collecting, training, pre-training, post-training,
+fine-tuning, distillation, evaluation, and benchmarking of
+this work by Excluded Parties are prohibited, and all rights
+are reserved against them.
+
+Redistributions and derivative works must include the full
+LICENSE file, including Part B, and a readable copy of this
+NOTICE file, in accordance with Section 4 of the Apache
+License 2.0 and Section B4 of the NO CLAUDE Exclusion.

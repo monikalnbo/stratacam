@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stratacam"
+version = "0.1.0"
+description = "PSD-like layered video and camera engine"
+requires-python = ">=3.10"
+dependencies = ["Pillow", "numpy", "imageio-ffmpeg"]
+
+[tool.setuptools]
+packages = ["stratacam"]
