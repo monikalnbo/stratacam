@@ -26,6 +26,7 @@ Python >= 3.10. Windows and Linux.
 ```bash
 python examples/custom_scene.py   # writes examples/custom_scene.mp4
 python examples/geometry_scene.py # 3D solids + image card, orbit/hitchcock
+python examples/blender_threejs_scene.py # texture/PBR/keyframes/hierarchy/instancing/OBJ/post
 python examples/replica_v6.py     # rebuilds the v6 sample scene
 ```
 
@@ -69,14 +70,14 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `stratacam.camera` | Camera moves, perspective projection | `Camera`, `CameraState`, `ProjectedRect`, `project_layer`, `world_bounds_for_screen` |
 | `stratacam.typography` | Text, karaoke subtitles, waveform | `text_layer`, `subtitle_layer`, `waveform_layer`, `get_font` |
 | `stratacam.audio` | Tracks, subtitles, synth pad music/sfx/mixing (numpy), optional edge-tts voice | `SubtitleSegment`, `WavAudioTrack`, `BufferAudioTrack`, `AudioBuffer`, `pad_music`, `whoosh`/`click`/`pop`/`riser`/`ding`, `mix_audio`, `duck_under_voice`, `normalize_loudness`, `synthesize_voice` |
-| `stratacam.geometry` | Solid shapes, materials, directional light, flat shading | `Box`, `Cube`, `Sphere`, `Plane`, `Prism`, `Cylinder`, `Material`, `Light`, `transform_vertices`, `face_normal`, `shade_color` |
-| `stratacam.render` | Compositor (thick slabs, geometry rasterisation, blueprint), encoder | `compose_frame`, `render`, `render_scene` |
+| `stratacam.geometry` | Solid shapes, textured/PBR-style materials, directional+point lights, flat/smooth shading, keyframes, hierarchy, instancing, OBJ/glTF import | `Box`, `Cube`, `Sphere`, `Plane`, `Prism`, `Cylinder`, `MeshGeometry`, `InstancedGeometry`, `Material`, `Light`, `PointLight`, `Keyframe`, `AnimationClip`, `load_obj`, `load_gltf`, `transform_vertices`, `shade_color` |
+| `stratacam.render` | Compositor (thick slabs, per-pixel geometry rasterisation + depth buffer, blueprint), post-process passes, encoder | `compose_frame`, `render`, `render_scene`, `BloomPass`, `ColorGradePass`, `VignettePass` |
 | `stratacam.shared` | Shared kernel: easing/color helpers only | `clamp`, `ease_in_out`, `lerp`, `parse_color` |
 | `stratacam.legacy_v6` | Original hardcoded v6 sample, kept working | `render_video`, `frame`, `camera`, `Region`, `REGIONS` |
 
 ## API reference
 
-### `Scene(width, height, fps, duration, background, background_gradient, focal_length, layers, camera, show_blueprint, light)`
+### `Scene(width, height, fps, duration, background, background_gradient, focal_length, layers, camera, show_blueprint, light, lights, post_process)`
 
 | Parameter | Meaning |
 |---|---|
@@ -90,6 +91,8 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `camera` | A `Camera`. Default: static camera. |
 | `show_blueprint` | Draw region outlines + `name z=..` labels that fade out as each layer reveals. Default `False`. |
 | `light` | A geometry `Light` for geometry layers. `None` = default upper-left light. Flat picture layers ignore it. |
+| `lights` | List of `Light`/`PointLight` for multi-light shading; non-empty overrides `light`. Or `scene.add_light(...)`. |
+| `post_process` | List of passes (`BloomPass`, `ColorGradePass`, `VignettePass`) applied in order to the finished frame. |
 
 `scene.frame(time_seconds)` renders one frame, returns a PIL Image.
 
@@ -122,7 +125,7 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `blueprint_label_x`, `blueprint_label_y` | Blueprint label position. `None` = top-left inside layer. |
 | `shadow` | Drop shadow under the slab. Default `True`. |
 | `static` | `True` if a `draw` callback always returns the same picture; cached instead of redrawn. Image layers always cache. |
-| `geometry` | A geometry shape (`Box`/`Sphere`/`Plane`/`Prism`/`Cylinder`...) instead of a flat picture. The geometry's own centre x/y/z, size, rotation and material are authoritative (layer x/y ignored); layer `opacity`/`reveal_at`/`shadow` still apply and sorting uses `geometry.z`. Pass `geometry` **or** `image`/`draw`, not both (no texture mapping). Or use `scene.add_geometry(shape)`. |
+| `geometry` | A geometry shape (`Box`/`Sphere`/`Plane`/`Prism`/`Cylinder`...) instead of a flat picture. The geometry's own centre x/y/z, size, rotation and material are authoritative (layer x/y ignored); layer `opacity`/`reveal_at`/`shadow` still apply and sorting uses `geometry.z`. Pass `geometry` **or** `image`/`draw`, not both (put the picture in `Material(texture=...)` to map it onto faces). Or use `scene.add_geometry(shape)`. |
 
 Want a layer to land on an exact screen rectangle at depth `z`?
 `world_bounds_for_screen((x, y, w, h), z, focal_length, frame_w, frame_h)`
@@ -132,57 +135,105 @@ returns the world `(x, y, width, height)` to pass to `Layer`.
 ### Geometry: real 3D solids
 
 ```python
-from stratacam import Box, Sphere, Prism, Light, Material
+from stratacam import (AnimationClip, BloomPass, Box, InstancedGeometry,
+                       InstanceTransform, Keyframe, Light, Material,
+                       PointLight, Sphere, VignettePass,
+                       load_obj)
 
-scene.light = Light(direction_to_light=(-0.45, -0.75, -0.55))
-scene.add_geometry(Box(name="box", x=185, y=520, z=50, width=195,
-                       height=195, depth=175, color=(45, 180, 190),
-                       shadow_ground_y=880))
-scene.add_geometry(Sphere(name="ball", x=395, y=405, z=68,
-                          radius=86, color=(240, 150, 60)))
-scene.add_geometry(Prism(name="prism", x=395, y=650, z=45,
-                         width=185, height=175, depth=155,
-                         rotation_y=20, color=(150, 110, 230)))
-# Or hang it on a Layer yourself:
-scene.add_layer(Layer(name="cube", geometry=Cube(size=140, x=270,
-                                                  y=480, z=40)))
+scene.add_light(Light(direction_to_light=(-0.45, -0.75, -0.55)))
+scene.add_light(PointLight(position=(470, 300, -60),
+                           color=(255, 120, 80), range=520))
+box = Box(name="box", x=185, y=520, z=50, width=195, height=195,
+          depth=175, texture="checker.png", shadow_ground_y=880,
+          animation=AnimationClip([Keyframe(0, x=150, rotation_y=-18),
+                                   Keyframe(3, x=360, rotation_y=42)]))
+box.add_child(Sphere(name="moon", x=135, y=-135, radius=42))  # hierarchy
+scene.add_geometry(box)
+scene.add_geometry(Sphere(name="ball", x=395, y=405, z=68, radius=86,
+                          material=Material(color=(240, 150, 60),
+                                            roughness=0.18,
+                                            metalness=0.35)))
+scene.add_geometry(load_obj("model.obj", size=210, x=150, y=690, z=45))
+scene.post_process = [BloomPass(), VignettePass(strength=0.32)]
 ```
 
 Shapes: `Box`, `Cube(size)`, `Sphere(radius, segments, rings)`,
 `Plane` (double-sided quad; rotate for floor/wall), `Prism`
 (triangular, apex up, extruded along z), `Cylinder(radius,
-segments)`. Rendering is a small software pipeline, no faking:
-vertices are rotated (own rotation + camera orbit yaw/pitch),
-back faces culled by camera-space normal, faces sorted far to
-near (painter's algorithm), flat-shaded by
-`normal . direction_to_light` plus a Blinn-Phong specular
-highlight, projected with a true per-vertex perspective divide,
-and a blurred shadow hull is cast along the light direction onto
-the ground plane. During `Camera.orbit` the solids really rotate:
-side and top faces appear with their own shading.
+segments)`, `MeshGeometry(source_mesh=Mesh(...))` for custom or
+imported meshes, `InstancedGeometry(template, instances=[...])`
+for one geometry drawn many times. Rendering is a small CPU
+software pipeline, no faking: vertices are posed (static pose +
+keyframe animation + spin + scene-graph parents), camera-orbit
+rotated, back-face culled against the true view direction, and
+rasterised **per pixel** with a depth buffer shared across
+geometry layers (intersecting solids interleave correctly),
+perspective-correct interpolation of normals/UVs, bilinear
+texture sampling, and per-pixel shading accumulating every light.
+During `Camera.orbit` the solids really rotate: side and top
+faces appear with their own shading. Benchmarks against Blender
+and Three.js, with honest capability boundaries, live in
+`docs/blender-benchmark.md` and `docs/threejs-benchmark.md`.
 
 Every shape takes these parameters:
 
 | Parameter | Meaning |
 |---|---|
 | `name` | Label (errors, debugging). |
-| `x`, `y` | **Centre** of the shape in scene pixels (y down). Unlike `Layer`, whose x/y is the top-left corner. |
+| `x`, `y` | **Centre** of the shape in scene pixels (y down). Unlike `Layer`, whose x/y is the top-left corner. For a child, relative to the parent centre. |
 | `z` | Centre depth. Larger = farther. |
 | `width`, `height`, `depth` | Size in pixels along x, y, z. `Sphere`/`Cylinder` derive them from `radius` unless given (ellipsoid/elliptical). `Plane` ignores `depth`. |
 | `rotation_x`, `rotation_y`, `rotation_z` | Rotation in **degrees** around the centre, applied z then x then y. Positive `rotation_y` turns the left side toward the viewer; positive `rotation_x` tilts the top toward the viewer; positive `rotation_z` rolls clockwise. |
 | `rotation_x_speed`, `rotation_y_speed`, `rotation_z_speed` | Extra rotation in degrees per second (spin). Default 0. |
+| `scale`, `scale_x`, `scale_y`, `scale_z` | Scale multipliers (uniform × per-axis), applied before rotation. Default 1. |
 | `color` | Base colour `(r, g, b)` / `"#RRGGBB"`; shortcut overriding `material.color`. |
-| `material` | A `Material`: `color`, `diffuse` 0..1 (default 0.85), `specular` 0..1 highlight strength (default 0.25), `shininess` (default 24), `opacity` 0..1, `edge_color` (default: darkened face colour), `edge_width` px (default 1; 0 for sphere/cylinder facets), `double_sided` (default `False`; `Plane` defaults `True`). |
+| `texture` | Shortcut for `material.texture`: image path or PIL Image mapped through the shape's UVs. |
+| `material` | A `Material` (below). |
+| `animation` | `AnimationClip([Keyframe(time, x=..., rotation_y=..., scale=..., easing=...), ...])`; keyed channels override the static pose, easings: `linear`, `ease_in`, `ease_out`, `ease_in_out`, `bounce_out`. `loop=True` repeats. |
 | `cast_shadow` | Cast the ground shadow. Default `True`. |
-| `shadow_ground_y` | World y of the ground plane. `None` = just below the shape. The projected shadow appears a bit above it on screen because it is cast away from the viewer. |
+| `shadow_ground_y` | World y of the ground plane. `None` = just below the shape. |
 | `shadow_opacity`, `shadow_blur` | Shadow darkness 0..1 (default 0.35) and blur radius px (default 18). |
 
-`Light(direction_to_light, intensity, ambient_intensity, color)`:
-`direction_to_light` points **from a surface toward the light**
-(x right, y down, z farther; default `(-0.45, -0.75, -0.55)` =
-upper-left, toward viewer). `intensity` multiplies diffuse +
-specular; `ambient_intensity` 0..1 is the brightness floor for
-faces turned away from the light.
+`shape.add_child(child)` builds a scene graph (Three.js Object3D
+style): the child inherits the parent's position/rotation/scale/
+animation. Only the root needs `scene.add_geometry(...)`.
+
+`Material(color, texture, texture_repeat, texture_wrap, diffuse,
+specular, shininess, roughness, metalness, opacity, edge_color,
+edge_width, double_sided, smooth_shading)`:
+`texture` is an image path/PIL Image sampled bilinearly through
+face UVs (`texture_repeat=(u, v)` tiles, `texture_wrap` is
+`"repeat"` or `"clamp"`; `color` multiplies it).
+`roughness`/`metalness` follow Blender/Three.js PBR parameter
+semantics as an **approximation** (roughness spreads/dims the
+highlight, metalness tints it with the base colour and suppresses
+diffuse) — not an energy-conserving BSDF.
+`smooth_shading=True` interpolates vertex normals (sphere/cylinder
+default); `False` is one flat colour per face.
+`diffuse`/`specular` 0..1, `shininess` highlight exponent,
+`opacity` 0..1 (translucent faces depth-test but do not write
+depth), `edge_width` px outline (0 = none).
+
+Lights: `Light(direction_to_light, intensity, ambient_intensity,
+color)` — `direction_to_light` points **from a surface toward the
+light** (default `(-0.45, -0.75, -0.55)` = upper-left, toward
+viewer). `PointLight(position, color, intensity,
+ambient_intensity, range)` — positioned light, brightness falls
+off as `1 / (1 + (distance/range)^2)`. Add several with
+`scene.add_light(...)`; shading accumulates per pixel.
+
+Model import: `load_obj(path, size=220, scale=None, **pose)` and
+`load_gltf(path, ...)` (`.gltf`/`.glb`, alias `load_glb`) return
+a `MeshGeometry` centred and scaled so its largest dimension is
+`size` pixels. OBJ reads v/vt/vn/f plus `.mtl` diffuse colour/map;
+glTF merges static primitives with node transforms and
+pbrMetallicRoughness base colour/texture/roughness/metalness.
+Skinning, animation tracks and FBX are **not** supported.
+
+Post-processing: `scene.post_process = [BloomPass(threshold,
+strength, radius), ColorGradePass(brightness, contrast,
+saturation, temperature), VignettePass(strength, radius)]`,
+applied in order to the finished frame (titles included).
 
 ### Typography (screen-space layers)
 
@@ -301,6 +352,10 @@ back to 1). `render_scene` is an alias.
 - `examples/geometry_scene.py` — Box/Sphere/Prism/Cylinder/Plane
   solids plus a flat image card: push, true-rotation orbit
   (side/top faces), Hitchcock zoom, ground shadows, 540x960.
+- `examples/blender_threejs_scene.py` — 0.6.0 showcase: textured
+  keyframed box with child moon (hierarchy), smooth PBR sphere,
+  imported OBJ pyramid, instanced cylinders, directional + point
+  lights, bloom/grade/vignette post chain, 540x960.
 - `examples/replica_v6.py` — the full v6 scene rebuilt with the
   general API: aurora, ground grid, midground boxes, subject card,
   particles, title/subtitles/waveform, blueprint reveal, pan drift,
@@ -321,25 +376,30 @@ back to 1). `render_scene` is an alias.
 
 ## Honest limitations (not done yet)
 
-- **CPU only, pure Pillow.** No GPU. A 1080x1920 frame takes roughly
-  1-2s on a small VM; use `render(..., workers=4)` for full videos.
-  The Rust kernel is the planned fix; it does not exist yet.
+- **CPU only (Pillow + numpy).** No GPU. A 1080x1920 frame takes
+  roughly 1-2s on a small VM; use `render(..., workers=4)` for
+  full videos. The Rust kernel is the planned fix; it does not
+  exist yet.
 - **Flat picture layers are 2.5D slabs.** They are pictures at xyz
   positions with perspective projection, thickness extrusion and
   orbit separation/foreshortening; a picture layer's own plane does
   not rotate in depth. Geometry layers (Box/Sphere/Plane/Prism/
   Cylinder) are real meshes with vertex rotation, face culling,
   flat shading and ground shadows -- but see the next points.
-- **Geometry is flat-shaded software rendering.** One colour per
-  face (sphere/cylinder look faceted; no smooth per-vertex
-  shading), painter's-algorithm face sorting with **no per-pixel
-  depth buffer** (intersecting solids can interleave wrongly),
-  **no texture mapping** of images onto geometry faces, no
-  reflection/refraction, one directional light only, and shadows
-  are a blurred projected hull, not a shadow map (geometry does
-  not shadow itself or other solids). No arbitrary mesh/model
-  file loading (no OBJ/glTF), and image-to-3D is not built in;
-  bring your own package and feed stratacam the resulting images.
+- **Geometry is CPU software rendering.** Per-pixel depth buffer,
+  smooth shading, texture mapping, multi-light and OBJ/glTF import
+  exist (0.6.0), but: no anti-aliasing (edges alias; render larger
+  and downscale if it matters), no reflection/refraction or
+  environment maps, PBR is a roughness/metalness approximation,
+  shadows are a blurred projected hull on the ground plane (not a
+  shadow map; no self/mutual shadowing), translucent faces do not
+  write depth, flat picture layers do not write the geometry
+  depth buffer, glTF skinning/animation and FBX are unsupported,
+  and image-to-3D is not built in (bring your own package, feed
+  stratacam the resulting mesh/images). A heavy 540x960 geometry
+  frame takes roughly 1-2s on a small VM; use `workers=4`.
+  Full capability tables: `docs/blender-benchmark.md`,
+  `docs/threejs-benchmark.md`.
 - **Hitchcock depth scales are artistic, not physical.** Subject
   pinning is exact and `scale_by_z` gives exact per-depth scales, but
   the z units are arbitrary, so it is not a physical dolly+zoom

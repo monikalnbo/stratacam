@@ -1,17 +1,30 @@
-"""Geometry domain public contract (frozen v1).
+"""Geometry domain public contract (v2, 0.6.0).
 
 Other domains import ONLY from here: Geometry, Box, Cube, Sphere,
-Plane, Prism, Cylinder, Mesh, Face, Material, Light,
-transform_vertices, rotate_point, face_normal, shade_color.
+Plane, Prism, Cylinder, MeshGeometry, InstancedGeometry, Mesh,
+Face, Material, Light, PointLight, Keyframe, AnimationClip,
+InstanceTransform, load_obj, load_gltf, load_glb,
+transform_vertices, transform_normals, vertex_normals,
+rotate_point, face_normal, shade_color, shade_pixels.
 """
-from .contracts import Face, Light, Material, Mesh
-from .lighting import shade_color
-from .shapes import Box, Cube, Cylinder, Geometry, Plane, Prism, Sphere
-from .transform import face_normal, rotate_point, transform_vertices
+from .animation import AnimationClip, Keyframe
+from .contracts import (Face, InstanceTransform, Light, Material,
+                        Mesh, PointLight)
+from .importers import load_glb, load_gltf, load_obj
+from .lighting import shade_color, shade_pixels
+from .shapes import (Box, Cube, Cylinder, Geometry,
+                     InstancedGeometry, MeshGeometry, Plane, Prism,
+                     Sphere)
+from .transform import (face_normal, rotate_point,
+                        transform_normals, transform_vertices,
+                        vertex_normals)
 
 __all__ = [
     "Geometry", "Box", "Cube", "Sphere", "Plane", "Prism",
-    "Cylinder", "Mesh", "Face", "Material", "Light",
-    "transform_vertices", "rotate_point", "face_normal",
-    "shade_color",
+    "Cylinder", "MeshGeometry", "InstancedGeometry", "Mesh",
+    "Face", "Material", "Light", "PointLight", "Keyframe",
+    "AnimationClip", "InstanceTransform", "load_obj", "load_gltf",
+    "load_glb", "transform_vertices", "transform_normals",
+    "vertex_normals", "rotate_point", "face_normal", "shade_color",
+    "shade_pixels",
 ]

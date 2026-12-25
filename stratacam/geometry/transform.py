@@ -32,30 +32,6 @@ def rotate_point(point, rotation_x=0.0, rotation_y=0.0,
     return (x, y, z)
 
 
-def transform_vertices(geometry, time_seconds=0.0):
-    """World-space vertices of a geometry at a time.
-
-    Applies the shape's rotation (plus spin speeds * time) around
-    its centre, then translates to (geometry.x, .y, .z).
-    Returns a list of (x, y, z) in scene pixels, same order as
-    geometry.mesh().vertices.
-    """
-    rotation_x = geometry.rotation_x \
-        + geometry.rotation_x_speed * time_seconds
-    rotation_y = geometry.rotation_y \
-        + geometry.rotation_y_speed * time_seconds
-    rotation_z = geometry.rotation_z \
-        + geometry.rotation_z_speed * time_seconds
-    world = []
-    for vertex in geometry.mesh().vertices:
-        rotated = rotate_point(vertex, rotation_x, rotation_y,
-                               rotation_z)
-        world.append((rotated[0] + geometry.x,
-                      rotated[1] + geometry.y,
-                      rotated[2] + geometry.z))
-    return world
-
-
 def face_normal(vertices, face):
     """Unit outward normal of a face from its vertex positions.
 
@@ -76,3 +52,104 @@ def face_normal(vertices, face):
     if length == 0:
         return (0.0, 0.0, 0.0)
     return (nx / length, ny / length, nz / length)
+
+
+def _apply_pose(point, pose):
+    """Scale, rotate (z,x,y), translate one point by a pose dict."""
+    scaled = (point[0] * pose["scale_x"],
+              point[1] * pose["scale_y"],
+              point[2] * pose["scale_z"])
+    rotated = rotate_point(scaled, pose["rotation_x"],
+                           pose["rotation_y"], pose["rotation_z"])
+    return (rotated[0] + pose["x"], rotated[1] + pose["y"],
+            rotated[2] + pose["z"])
+
+
+def _instance_pose(instance):
+    return {
+        "x": instance.x, "y": instance.y, "z": instance.z,
+        "rotation_x": instance.rotation_x,
+        "rotation_y": instance.rotation_y,
+        "rotation_z": instance.rotation_z,
+        "scale_x": instance.scale * instance.scale_x,
+        "scale_y": instance.scale * instance.scale_y,
+        "scale_z": instance.scale * instance.scale_z,
+    }
+
+
+def _pose_chain(geometry, time_seconds, instance=None):
+    """Poses from innermost to outermost: instance, own, parents."""
+    poses = []
+    if instance is not None:
+        poses.append(_instance_pose(instance))
+    node = geometry
+    while node is not None:
+        poses.append(node.pose_at(time_seconds))
+        node = node.parent
+    return poses
+
+
+def transform_vertices(geometry, time_seconds=0.0, instance=None):
+    """World-space vertices of a geometry at a time.
+
+    Applies, innermost first: the instance placement (for
+    InstancedGeometry), the geometry's own pose (static values,
+    keyframe animation, spin speeds, scale), then each parent's
+    pose up the scene-graph chain. Returns [(x, y, z), ...] in
+    scene pixels, same order as geometry.mesh().vertices.
+    """
+    poses = _pose_chain(geometry, time_seconds, instance)
+    world = []
+    for vertex in geometry.mesh().vertices:
+        point = vertex
+        for pose in poses:
+            point = _apply_pose(point, pose)
+        world.append(point)
+    return world
+
+
+def vertex_normals(mesh):
+    """Per-vertex unit normals: mesh.normals or area-weighted."""
+    if mesh.normals is not None:
+        return list(mesh.normals)
+    accumulated = [[0.0, 0.0, 0.0] for _ in mesh.vertices]
+    for face in mesh.faces:
+        points = [mesh.vertices[index] for index in face.indices]
+        # Newell vector magnitude ~ 2*area: area weighting free.
+        nx = ny = nz = 0.0
+        for (x1, y1, z1), (x2, y2, z2) in zip(
+                points, points[1:] + points[:1]):
+            nx += (y1 - y2) * (z1 + z2)
+            ny += (z1 - z2) * (x1 + x2)
+            nz += (x1 - x2) * (y1 + y2)
+        for index in face.indices:
+            accumulated[index][0] += nx
+            accumulated[index][1] += ny
+            accumulated[index][2] += nz
+    normals = []
+    for nx, ny, nz in accumulated:
+        length = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if length == 0:
+            normals.append((0.0, 0.0, -1.0))
+        else:
+            normals.append((nx / length, ny / length, nz / length))
+    return normals
+
+
+def transform_normals(geometry, time_seconds=0.0, instance=None):
+    """World-space vertex normals (rotation only, renormalised).
+
+    Non-uniform scale skews normals in reality; this approximation
+    ignores the skew (documented boundary, fine for mild scales).
+    """
+    poses = _pose_chain(geometry, time_seconds, instance)
+    world = []
+    for normal in vertex_normals(geometry.mesh()):
+        vector = normal
+        for pose in poses:
+            vector = rotate_point(vector, pose["rotation_x"],
+                                  pose["rotation_y"],
+                                  pose["rotation_z"])
+        length = math.sqrt(sum(c * c for c in vector)) or 1.0
+        world.append(tuple(c / length for c in vector))
+    return world

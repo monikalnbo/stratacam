@@ -24,6 +24,11 @@ class Scene:
     light: a stratacam.geometry Light for geometry layers
         (direction_to_light/intensity/ambient). None = default
         upper-left light. Flat picture layers ignore it.
+    lights: list of Light/PointLight for multi-light shading.
+        Non-empty overrides ``light``. Or scene.add_light(...).
+    post_process: list of render passes (BloomPass,
+        ColorGradePass, VignettePass) applied in order to the
+        finished frame. Empty = no post-processing.
     """
 
     width: int = 1080
@@ -37,6 +42,8 @@ class Scene:
     camera: object = None
     show_blueprint: bool = False
     light: object = None
+    lights: list = field(default_factory=list)
+    post_process: list = field(default_factory=list)
 
     def __post_init__(self):
         if self.width <= 0 or self.height <= 0:
@@ -78,6 +85,11 @@ class Scene:
                       geometry=geometry, **layer_kwargs)
         self.layers.append(layer)
         return layer
+
+    def add_light(self, light):
+        """Add a Light/PointLight to scene.lights; returns it."""
+        self.lights.append(light)
+        return light
 
     def frame(self, time_seconds):
         """Render one frame at time_seconds. Returns a PIL Image (RGB).

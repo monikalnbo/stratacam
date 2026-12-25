@@ -10,9 +10,12 @@ public ``__init__`` exports:
 - ``stratacam.audio``: tracks, subtitle segments, synthetic
   pad music / sound effects / mixing (numpy), optional edge-tts voice.
 - ``stratacam.geometry``: Box/Cube/Sphere/Plane/Prism/Cylinder
-  solids, materials, directional light, flat shading.
-- ``stratacam.render``: compositor (thick slabs, geometry
-  rasterisation, blueprint) + encoder.
+  solids, textured/PBR-style materials, directional + point
+  lights, flat/smooth shading, keyframe animation, scene-graph
+  hierarchy, instancing, OBJ/glTF importers.
+- ``stratacam.render``: compositor (thick slabs, per-pixel
+  geometry rasterisation with depth buffer, blueprint),
+  post-process passes (bloom/grade/vignette) + encoder.
 - ``stratacam.shared``: shared kernel (easing/color helpers only).
 - ``stratacam.legacy_v6``: original hardcoded v6 sample, kept working.
 
@@ -43,15 +46,21 @@ from .audio import (AudioBuffer, AudioTrack, BufferAudioTrack,
 from .camera import (Camera, CameraState, ProjectedRect,
                      parallax_factor, perspective_scale,
                      project_layer, world_bounds_for_screen)
-from .geometry import (Box, Cube, Cylinder, Face, Geometry, Light,
-                       Material, Mesh, Plane, Prism, Sphere,
-                       face_normal, rotate_point, shade_color,
-                       transform_vertices)
+from .geometry import (AnimationClip, Box, Cube, Cylinder, Face,
+                       Geometry, InstanceTransform,
+                       InstancedGeometry, Keyframe, Light, Material,
+                       Mesh, MeshGeometry, Plane, PointLight, Prism,
+                       Sphere, face_normal, load_glb, load_gltf,
+                       load_obj, rotate_point, shade_color,
+                       shade_pixels, transform_normals,
+                       transform_vertices, vertex_normals)
 from .legacy_v6 import REGIONS, Region, camera, frame, render_video
-from .render import compose_frame, render, render_scene
+from .render import (BloomPass, ColorGradePass, VignettePass,
+                     apply_post_process, compose_frame, render,
+                     render_scene)
 from .typography import get_font, subtitle_layer, text_layer, waveform_layer
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 __all__ = [
     # asset
     "Scene", "Layer", "DrawContext",
@@ -68,11 +77,15 @@ __all__ = [
     "synthesize_voice",
     # geometry
     "Geometry", "Box", "Cube", "Sphere", "Plane", "Prism",
-    "Cylinder", "Mesh", "Face", "Material", "Light",
-    "transform_vertices", "rotate_point", "face_normal",
-    "shade_color",
+    "Cylinder", "MeshGeometry", "InstancedGeometry", "Mesh",
+    "Face", "Material", "Light", "PointLight", "Keyframe",
+    "AnimationClip", "InstanceTransform", "load_obj", "load_gltf",
+    "load_glb", "transform_vertices", "transform_normals",
+    "vertex_normals", "rotate_point", "face_normal", "shade_color",
+    "shade_pixels",
     # render
-    "render", "render_scene", "compose_frame",
+    "render", "render_scene", "compose_frame", "BloomPass",
+    "ColorGradePass", "VignettePass", "apply_post_process",
     # legacy v6 sample
     "render_video", "frame", "camera", "Region", "REGIONS",
 ]

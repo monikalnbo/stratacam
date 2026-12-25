@@ -72,8 +72,8 @@ class Layer:
         centre x/y/z, size, rotation and material are authoritative
         (layer x/y are ignored); layer opacity/reveal_at/shadow
         still apply, and sorting uses geometry.z. Pass geometry
-        OR image/draw, not both -- there is no texture mapping of
-        an image onto geometry faces.
+        OR image/draw, not both -- to picture a solid, put the
+        image in Material(texture=...) and it maps onto faces.
     """
 
     name: str
@@ -131,8 +131,9 @@ class Layer:
             if self.image is not None or self.draw is not None:
                 raise ValueError(
                     f"Layer {self.name!r}: pass geometry or "
-                    "image/draw, not both (no texture mapping of "
-                    "images onto geometry faces)")
+                    "image/draw, not both (use "
+                    "Material(texture=...) to map an image onto "
+                    "geometry faces)")
             if self.width is None:
                 self.width = self.geometry.width
             if self.height is None:

@@ -7,3 +7,5 @@ examples/assets/*
 *.egg-info/
 .venv/
 .pytest_cache/
+!examples/assets/pyramid.obj
+!examples/assets/pyramid.mtl
