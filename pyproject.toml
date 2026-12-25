@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stratacam"
-version = "0.4.0"
+version = "0.5.0"
 description = "PSD-like layered video and camera engine"
 requires-python = ">=3.10"
 dependencies = ["Pillow", "numpy", "imageio-ffmpeg"]
+
+[project.optional-dependencies]
+tts = ["edge-tts"]  # synthesize_voice(); online Microsoft speech service
 
 [tool.setuptools.packages.find]
 include = ["stratacam*"]

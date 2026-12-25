@@ -81,3 +81,28 @@ class SyntheticVoiceTrack:
                     * math.sin(time_seconds * 3.7 + 1.3))
                 return 0.35 * pulse
         return 0.0
+
+
+class BufferAudioTrack:
+    """An in-memory AudioBuffer as a renderable track.
+
+    buffer: AudioBuffer (synthesized music/mix/sfx).
+    segments: optional subtitle segments aligned to the audio.
+    path is None until save() writes the wav the encoder muxes;
+    render() needs a file, so call save() first (or pass the saved
+    path). level_at follows the buffer waveform.
+    """
+
+    def __init__(self, buffer, segments=None):
+        self.buffer = buffer
+        self.duration = buffer.duration
+        self.segments = list(segments or [])
+        self.path = None
+
+    def level_at(self, time_seconds):
+        return self.buffer.level_at(time_seconds)
+
+    def save(self, path):
+        """Write the buffer to wav and remember it for rendering."""
+        self.path = self.buffer.save_wav(path)
+        return self

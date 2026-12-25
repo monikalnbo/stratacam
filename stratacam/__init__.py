@@ -7,7 +7,8 @@ public ``__init__`` exports:
 - ``stratacam.asset``: Layer (x, y, z slabs) and Scene.
 - ``stratacam.camera``: Camera moves + perspective projection.
 - ``stratacam.typography``: text / karaoke subtitle / waveform layers.
-- ``stratacam.audio``: audio tracks + subtitle segments.
+- ``stratacam.audio``: tracks, subtitle segments, synthetic
+  pad music / sound effects / mixing (numpy), optional edge-tts voice.
 - ``stratacam.geometry``: Box/Cube/Sphere/Plane/Prism/Cylinder
   solids, materials, directional light, flat shading.
 - ``stratacam.render``: compositor (thick slabs, geometry
@@ -34,8 +35,11 @@ Build your own video::
 Depth convention: larger z = farther away.
 """
 from .asset import DrawContext, Layer, Scene
-from .audio import (AudioTrack, SilentAudioTrack, SubtitleSegment,
-                    SyntheticVoiceTrack, WavAudioTrack)
+from .audio import (AudioBuffer, AudioTrack, BufferAudioTrack,
+                    SilentAudioTrack, SubtitleSegment,
+                    SyntheticVoiceTrack, WavAudioTrack, click, ding,
+                    duck_under_voice, mix_audio, normalize_loudness,
+                    pad_music, pop, riser, synthesize_voice, whoosh)
 from .camera import (Camera, CameraState, ProjectedRect,
                      parallax_factor, perspective_scale,
                      project_layer, world_bounds_for_screen)
@@ -47,7 +51,7 @@ from .legacy_v6 import REGIONS, Region, camera, frame, render_video
 from .render import compose_frame, render, render_scene
 from .typography import get_font, subtitle_layer, text_layer, waveform_layer
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 __all__ = [
     # asset
     "Scene", "Layer", "DrawContext",
@@ -58,7 +62,10 @@ __all__ = [
     "text_layer", "subtitle_layer", "waveform_layer", "get_font",
     # audio
     "AudioTrack", "SubtitleSegment", "WavAudioTrack",
-    "SilentAudioTrack", "SyntheticVoiceTrack",
+    "SilentAudioTrack", "SyntheticVoiceTrack", "BufferAudioTrack",
+    "AudioBuffer", "pad_music", "whoosh", "click", "pop", "riser",
+    "ding", "mix_audio", "duck_under_voice", "normalize_loudness",
+    "synthesize_voice",
     # geometry
     "Geometry", "Box", "Cube", "Sphere", "Plane", "Prism",
     "Cylinder", "Mesh", "Face", "Material", "Light",

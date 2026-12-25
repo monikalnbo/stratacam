@@ -68,7 +68,7 @@ is forbidden and checked by `tests/test_ddd_boundaries.py`.
 | `stratacam.asset` | `Layer` (x/y/z slabs), `Scene` aggregate | `Layer`, `Scene`, `DrawContext` |
 | `stratacam.camera` | Camera moves, perspective projection | `Camera`, `CameraState`, `ProjectedRect`, `project_layer`, `world_bounds_for_screen` |
 | `stratacam.typography` | Text, karaoke subtitles, waveform | `text_layer`, `subtitle_layer`, `waveform_layer`, `get_font` |
-| `stratacam.audio` | Audio tracks, subtitle segments | `SubtitleSegment`, `AudioTrack`, `WavAudioTrack`, `SilentAudioTrack`, `SyntheticVoiceTrack` |
+| `stratacam.audio` | Tracks, subtitles, synth pad music/sfx/mixing (numpy), optional edge-tts voice | `SubtitleSegment`, `WavAudioTrack`, `BufferAudioTrack`, `AudioBuffer`, `pad_music`, `whoosh`/`click`/`pop`/`riser`/`ding`, `mix_audio`, `duck_under_voice`, `normalize_loudness`, `synthesize_voice` |
 | `stratacam.geometry` | Solid shapes, materials, directional light, flat shading | `Box`, `Cube`, `Sphere`, `Plane`, `Prism`, `Cylinder`, `Material`, `Light`, `transform_vertices`, `face_normal`, `shade_color` |
 | `stratacam.render` | Compositor (thick slabs, geometry rasterisation, blueprint), encoder | `compose_frame`, `render`, `render_scene` |
 | `stratacam.shared` | Shared kernel: easing/color helpers only | `clamp`, `ease_in_out`, `lerp`, `parse_color` |
@@ -220,6 +220,53 @@ otherwise Pillow's default font.
 | `WavAudioTrack(path, segments=None)` | Real 16-bit PCM wav; `level_at` is true RMS loudness; `path` can be muxed by `render`. |
 | `SilentAudioTrack(duration=0, segments=None)` | No sound, level always 0. |
 | `SyntheticVoiceTrack(segments)` | Fake voice envelope for demos. **Not TTS**: no audible voice. |
+| `BufferAudioTrack(buffer, segments=None)` | In-memory synthesized audio; `.save(path)` writes the wav `render` muxes. |
+
+Music, voice and effects are generated in Python too (pure numpy,
+no scipy, no samples):
+
+```python
+from stratacam import (AudioBuffer, duck_under_voice, mix_audio,
+                       normalize_loudness, pad_music, riser,
+                       synthesize_voice, whoosh)
+
+# Voice (optional dep: pip install "stratacam[tts]"; edge-tts is an
+# ONLINE Microsoft speech service -- synthesis needs network).
+voice, segments = synthesize_voice(
+    ["每一层都是独立组件", "改波浪，不用动字幕"], "voice.wav",
+    voice="zh-CN-XiaoxiaoNeural", rate="+8%")
+
+# Background music: chord-progression synth pad, ducked under voice.
+music = pad_music(duration=11.35, tempo=72, key="C", mood="hopeful")
+music = duck_under_voice(music, AudioBuffer.load_wav("voice.wav"))
+
+final = mix_audio([(AudioBuffer.load_wav("voice.wav"), 1.0, 0.0),
+                   (music, 0.38, 0.0),
+                   (whoosh(), 0.35, 5.0),      # transition sfx
+                   (riser(), 0.30, 7.1)],
+                  duration=11.35)
+normalize_loudness(final).save_wav("mix.wav")
+render(scene, "out.mp4", audio="mix.wav")
+```
+
+- `pad_music(duration, tempo=72, key="C", mood="hopeful", volume,
+  reverb, octave, seed)` — moods: `hopeful` I-V-vi-IV, `calm`
+  I-vi-IV-V, `dark` i-VI-III-VII, `neutral` I-IV-I-V. Detuned
+  harmonic oscillators, crossfading bars, generated-impulse reverb.
+  It is a background harmony bed, **not a composed song** (no
+  melody/drums/samples).
+- Sound effects: `whoosh()`, `click()`, `pop()`, `riser()`,
+  `ding()` — clean synth effects, each returns a stereo
+  `AudioBuffer`.
+- `mix_audio(parts, duration)` places `(buffer, gain, start)`
+  parts on one timeline; `duck_under_voice(music, voice, depth)`
+  sidechain-ducks the bed while speech is present;
+  `normalize_loudness(buffer, target_rms=0.12)` sets final level.
+- `synthesize_voice(lines, out_wav, voice, rate, first_start, gap,
+  total_seconds)` returns `(WavAudioTrack, segments)` with subtitle
+  timing measured from the real speech. **Needs network** and the
+  optional `edge-tts` package; without either it raises a clear
+  error instead of faking a voice.
 
 ### `Camera()` moves
 
@@ -260,6 +307,10 @@ back to 1). `render_scene` is an alias.
   side-oblique orbit, exact-scale Hitchcock zoom, 1080x1920, with
   real edge-tts voice (`examples/assets/voice.wav`, AAC track,
   waveform RMS follows the voice).
+- `examples/replica_v6_audio.py` — v6 replica picture with the
+  full Python soundtrack: voice + synth pad ducked under it +
+  whoosh/riser transitions, mixed and loudness-normalized in
+  numpy (`examples/assets/mix.wav`, `examples/replica_v6_audio.mp4`).
 - `examples/make_voice.py` — regenerates that voiceover with
   edge-tts (`pip install edge-tts`, needs network): voice
   `zh-CN-XiaoxiaoNeural` rate +8%, writes `examples/assets/voice.wav`
