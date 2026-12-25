@@ -89,9 +89,11 @@ def test_normal_map_and_mirror():
 
 def test_layer_transitions_and_video(tmp_path):
     import subprocess
+
+    import imageio_ffmpeg
     video = tmp_path / "clip.mp4"
     subprocess.run(
-        ["ffmpeg", "-y", "-f", "lavfi",
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi",
          "-i", "color=c=red:s=64x64:d=1:r=10",
          "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=1:r=10",
          "-filter_complex", "[0][1]concat=n=2:v=1:a=0",
