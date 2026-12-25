@@ -371,6 +371,11 @@ back to 1). `render_scene` is an alias.
   `zh-CN-XiaoxiaoNeural` rate +8%, writes `examples/assets/voice.wav`
   and `voice-timeline.json`. The generated files are committed, so
   the replica runs with voice from a fresh clone without edge-tts.
+- `examples/v07_scene.py` — 0.7.0 showcase: shadow-map shadows,
+  spot + ambient/hemisphere light, normal-mapped crate,
+  environment-reflective metal sphere, planar mirror strip,
+  anti-aliasing (supersampling), a video layer sliding in and
+  wiping out (layer transitions), 540x960.
 - `examples/render_v6.py` — original hardcoded v6 sample
   (`stratacam.legacy_v6`), kept working for comparison.
 
@@ -387,31 +392,40 @@ back to 1). `render_scene` is an alias.
   Cylinder) are real meshes with vertex rotation, face culling,
   flat shading and ground shadows -- but see the next points.
 - **Geometry is CPU software rendering.** Per-pixel depth buffer,
-  smooth shading, texture mapping, multi-light and OBJ/glTF import
-  exist (0.6.0), but: no anti-aliasing (edges alias; render larger
-  and downscale if it matters), no reflection/refraction or
-  environment maps, PBR is a roughness/metalness approximation,
-  shadows are a blurred projected hull on the ground plane (not a
-  shadow map; no self/mutual shadowing), translucent faces do not
-  write depth, flat picture layers do not write the geometry
-  depth buffer, glTF skinning/animation and FBX are unsupported,
-  and image-to-3D is not built in (bring your own package, feed
-  stratacam the resulting mesh/images). A heavy 540x960 geometry
-  frame takes roughly 1-2s on a small VM; use `workers=4`.
+  smooth shading, texture + normal mapping, directional/point/
+  spot/ambient lights, shadow maps (self/mutual, PCF soft;
+  `Light(cast_shadow=True)`), environment reflection/refraction
+  approximations, planar mirror approximation, anti-aliasing by
+  supersampling (`Scene(antialias=2|4)`), OBJ/glTF/FBX import and
+  glTF skinning/animation playback exist (0.7.0), but: PBR is a
+  roughness/metalness approximation (not energy-conserving, no
+  environment BRDF), reflection/refraction sample the environment
+  (not the scene behind), the mirror is screen-space, translucent
+  faces do not write depth, flat picture layers do not write the
+  geometry depth buffer, glTF morph targets and FBX
+  skinning/animation/textures are unsupported, and image-to-3D is
+  not built in (bring your own package, feed stratacam the
+  resulting mesh/images). A heavy 540x960 geometry frame takes
+  roughly 1-2s on a small VM; use `workers=4`.
   Full capability tables: `docs/blender-benchmark.md`,
   `docs/threejs-benchmark.md`.
 - **Hitchcock depth scales are artistic, not physical.** Subject
   pinning is exact and `scale_by_z` gives exact per-depth scales, but
   the z units are arbitrary, so it is not a physical dolly+zoom
   simulation unless you also animate focal length.
-- **No video layers.** `image` is a still picture; moving content
-  must come from a `draw` callback.
+- **Video layers** exist (`Layer(video=path_or_VideoClip)` /
+  `video_layer(...)`, ffmpeg frame extraction, loop/speed/start);
+  extraction is per-frame seek, fine for short clips, not a
+  streaming decoder.
 - **No built-in TTS in the library.** Subtitles/waveform need a
   voice wav (`WavAudioTrack`) or the synthetic envelope for demos.
   The replica example ships an edge-tts voice and
   `examples/make_voice.py` to regenerate it; edge-tts is an example
   dependency only, not a library dependency.
-- **No transitions/effects library** beyond the camera moves above.
+- **Transitions** exist: `Transition(kind=...)` fade/slide/wipe/
+  zoom/circle/dissolve/blur as `Layer(transition_in/out=...)`, plus
+  `apply_transition(frame_a, frame_b, progress, kind)` for
+  scene-to-scene blends.
 - **Not on PyPI yet.** Install from the cloned repo (`pip install -e .`).
 - Pan/orbit can reveal the scene background at frame edges if layers
   do not cover the frame; make background layers larger if you pan far.

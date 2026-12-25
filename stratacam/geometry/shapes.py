@@ -35,8 +35,9 @@ class Geometry:
         that overrides material.color when given.
     material: a Material (diffuse/specular/opacity/edges...).
         None = default Material with this shape's color.
-    cast_shadow: project a blurred shadow hull onto the ground
-        plane (see shadow_ground_y). Default True.
+    cast_shadow: cast shadows: shadow-map casting when a light
+        has cast_shadow, else blurred ground hull. Default True.
+    receive_shadow: receive shadow-map shadows. Default True.
     shadow_ground_y: y of the ground plane the shadow lands on, in
         scene pixels. None = just below the shape
         (y + height/2 + 40).
@@ -71,6 +72,7 @@ class Geometry:
     color: object = None
     material: object = None
     cast_shadow: bool = True
+    receive_shadow: bool = True
     shadow_ground_y: float = None
     shadow_opacity: float = 0.35
     shadow_blur: float = 18.0
@@ -457,12 +459,15 @@ class MeshGeometry(Geometry):
     """A geometry wrapping an arbitrary Mesh (imported or custom).
 
     source_mesh: the Mesh (local vertices centred on origin).
+    rig: optional glTF skin/animation data (see skinning.py);
+        load_gltf fills it when the model is skinned/animated.
         load_obj()/load_gltf() return this type; you can also
         build Mesh(vertices, faces) yourself. width/height/depth
         derive from the mesh bounds unless given explicitly.
     """
 
     source_mesh: object = None
+    rig: object = None
 
     def __post_init__(self):
         if self.source_mesh is None:

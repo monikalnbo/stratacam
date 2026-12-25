@@ -37,7 +37,7 @@ Build your own video::
 
 Depth convention: larger z = farther away.
 """
-from .asset import DrawContext, Layer, Scene
+from .asset import DrawContext, Layer, Scene, VideoClip, video_layer
 from .audio import (AudioBuffer, AudioTrack, BufferAudioTrack,
                     SilentAudioTrack, SubtitleSegment,
                     SyntheticVoiceTrack, WavAudioTrack, click, ding,
@@ -46,24 +46,26 @@ from .audio import (AudioBuffer, AudioTrack, BufferAudioTrack,
 from .camera import (Camera, CameraState, ProjectedRect,
                      parallax_factor, perspective_scale,
                      project_layer, world_bounds_for_screen)
-from .geometry import (AnimationClip, Box, Cube, Cylinder, Face,
-                       Geometry, InstanceTransform,
+from .geometry import (AmbientLight, AnimationClip, Box, Cube,
+                       Cylinder, Face, Geometry, InstanceTransform,
                        InstancedGeometry, Keyframe, Light, Material,
                        Mesh, MeshGeometry, Plane, PointLight, Prism,
-                       Sphere, face_normal, load_glb, load_gltf,
-                       load_obj, rotate_point, shade_color,
-                       shade_pixels, transform_normals,
+                       Sphere, SpotLight, face_normal, load_fbx,
+                       load_glb, load_gltf, load_obj, rotate_point,
+                       shade_color, shade_pixels, transform_normals,
                        transform_vertices, vertex_normals)
 from .legacy_v6 import REGIONS, Region, camera, frame, render_video
-from .render import (BloomPass, ColorGradePass, VignettePass,
-                     apply_post_process, compose_frame, render,
-                     render_scene)
+from .render import (BloomPass, ColorGradePass, Transition,
+                     VignettePass, apply_post_process,
+                     apply_transition, blur_region, compose_frame,
+                     fast_gaussian_blur, layer_transition_state,
+                     render, render_scene, transition_progress)
 from .typography import get_font, subtitle_layer, text_layer, waveform_layer
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     # asset
-    "Scene", "Layer", "DrawContext",
+    "Scene", "Layer", "DrawContext", "VideoClip", "video_layer",
     # camera
     "Camera", "CameraState", "ProjectedRect", "project_layer",
     "perspective_scale", "world_bounds_for_screen", "parallax_factor",
@@ -78,14 +80,17 @@ __all__ = [
     # geometry
     "Geometry", "Box", "Cube", "Sphere", "Plane", "Prism",
     "Cylinder", "MeshGeometry", "InstancedGeometry", "Mesh",
-    "Face", "Material", "Light", "PointLight", "Keyframe",
+    "Face", "Material", "Light", "PointLight", "SpotLight",
+    "AmbientLight", "Keyframe",
     "AnimationClip", "InstanceTransform", "load_obj", "load_gltf",
-    "load_glb", "transform_vertices", "transform_normals",
+    "load_glb", "load_fbx", "transform_vertices", "transform_normals",
     "vertex_normals", "rotate_point", "face_normal", "shade_color",
     "shade_pixels",
     # render
     "render", "render_scene", "compose_frame", "BloomPass",
     "ColorGradePass", "VignettePass", "apply_post_process",
+    "Transition", "apply_transition", "transition_progress",
+    "layer_transition_state", "fast_gaussian_blur", "blur_region",
     # legacy v6 sample
     "render_video", "frame", "camera", "Region", "REGIONS",
 ]

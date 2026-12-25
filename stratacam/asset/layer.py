@@ -67,6 +67,11 @@ class Layer:
         or panel_opacity > 0 to be visible in practice).
     static: True if a draw callback always returns the same picture;
         it is cached instead of redrawn. Image layers always cache.
+    video: a VideoClip (asset.video) or video file path; frames
+        are extracted per time and composited like an image.
+        Pass video OR image/draw/geometry.
+    transition_in / transition_out: render.Transition applied
+        at layer start/end (fade/slide/wipe/zoom/circle/...).
     geometry: a stratacam.geometry shape (Box/Sphere/Plane/Prism/
         Cylinder...) instead of a flat picture. The geometry's own
         centre x/y/z, size, rotation and material are authoritative
@@ -105,6 +110,9 @@ class Layer:
     shadow: bool = True
     static: bool = False
     geometry: object = None
+    video: object = None
+    transition_in: object = None
+    transition_out: object = None
     _image_cache: object = field(default=None, repr=False, compare=False)
     _content_cache: dict = field(default_factory=dict, repr=False,
                                  compare=False)
@@ -128,10 +136,11 @@ class Layer:
                     f"stratacam geometry shape (Box/Sphere/Plane/"
                     f"Prism/Cylinder...), got "
                     f"{type(self.geometry).__name__}")
-            if self.image is not None or self.draw is not None:
+            if self.image is not None or self.draw is not None \
+                    or self.video is not None:
                 raise ValueError(
                     f"Layer {self.name!r}: pass geometry or "
-                    "image/draw, not both (use "
+                    "image/draw/video, not both (use "
                     "Material(texture=...) to map an image onto "
                     "geometry faces)")
             if self.width is None:
@@ -142,10 +151,19 @@ class Layer:
             raise ValueError(
                 f"Layer {self.name!r}: pass image or draw, not both")
         if self.image is None and self.draw is None \
-                and self.geometry is None:
+                and self.geometry is None and self.video is None:
             raise ValueError(
-                f"Layer {self.name!r}: pass image=..., draw=... or "
-                "geometry=... (or use text_layer(...) for text)")
+                f"Layer {self.name!r}: pass image=..., draw=..., "
+                "video=... or geometry=... (or use "
+                "text_layer(...) for text)")
+        if self.video is not None and (self.image is not None
+                                       or self.draw is not None):
+            raise ValueError(
+                f"Layer {self.name!r}: pass video or image/draw, "
+                "not both")
+        if isinstance(self.video, (str, Path)):
+            from .video import VideoClip
+            self.video = VideoClip(self.video)
         if self.fit not in ("cover", "contain", "stretch"):
             raise ValueError(
                 f"Layer {self.name!r}: fit must be 'cover', 'contain' "
@@ -213,6 +231,22 @@ class Layer:
         return picture
 
     def _content_uncached(self, time_seconds, width, height, context):
+        if self.video is not None:
+            source = self.video.frame_at(time_seconds).convert("RGBA")
+            if self.fit == "stretch":
+                return source.resize((width, height), Image.LANCZOS)
+            scale = (max(width / source.width, height / source.height)
+                     if self.fit == "cover"
+                     else min(width / source.width,
+                              height / source.height))
+            resized = source.resize(
+                (max(1, round(source.width * scale)),
+                 max(1, round(source.height * scale))), Image.LANCZOS)
+            canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            canvas.alpha_composite(
+                resized, ((width - resized.width) // 2,
+                          (height - resized.height) // 2))
+            return canvas
         if self.draw is not None:
             if self._draw_arity >= 4:
                 if context is None:

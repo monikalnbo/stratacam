@@ -9,6 +9,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from ..shared import parse_color
 from ..typography import get_font
+from .fastblur import fast_gaussian_blur
+
+_shadow_cache = {}
 
 
 def _fade_alpha(picture, alpha):
@@ -50,13 +53,21 @@ def draw_slab(frame_image, layer, content, rect, state, alpha):
     if layer.shadow and (thickness > 0 or layer.panel_opacity > 0):
         offset = round(26 + (100 - layer.z) * 0.35 + 30 * orbit)
         pad = 70
-        shadow = Image.new("RGBA", (width + pad * 2, height + pad * 2),
-                           (0, 0, 0, 0))
-        ImageDraw.Draw(shadow).rounded_rectangle(
-            [pad, pad, pad + width, pad + height],
-            radius=layer.corner_radius,
-            fill=(0, 0, 0, int(125 * alpha)))
-        shadow = shadow.filter(ImageFilter.GaussianBlur(22))
+        cache_key = (width, height, layer.corner_radius,
+                     round(alpha, 2))
+        shadow = _shadow_cache.get(cache_key)
+        if shadow is None:
+            shadow = Image.new(
+                "RGBA", (width + pad * 2, height + pad * 2),
+                (0, 0, 0, 0))
+            ImageDraw.Draw(shadow).rounded_rectangle(
+                [pad, pad, pad + width, pad + height],
+                radius=layer.corner_radius,
+                fill=(0, 0, 0, int(125 * alpha)))
+            shadow = fast_gaussian_blur(shadow, 22)
+            if len(_shadow_cache) > 64:
+                _shadow_cache.clear()
+            _shadow_cache[cache_key] = shadow
         frame_image.alpha_composite(
             shadow, (x + offset - pad, y + offset + 18 - pad))
 

@@ -11,7 +11,7 @@ diffuse. No reflection, refraction or environment lighting.
 import numpy as np
 
 from ..shared import parse_color
-from .contracts import PointLight
+from .contracts import AmbientLight, PointLight, SpotLight
 
 
 def _as_light_list(light):
@@ -23,7 +23,35 @@ def _as_light_list(light):
     return [light]
 
 
-def shade_pixels(base_rgb, normals, points, material, lights):
+def _env_sample(env_array, directions):
+    """Sample equirect env (or sky/ground gradient) by direction."""
+    dirs = np.asarray(directions, dtype=np.float64)
+    lengths = np.maximum(np.linalg.norm(dirs, axis=1, keepdims=True), 1e-9)
+    dirs = dirs / lengths
+    if env_array is None:
+        # Gradient approximation: sky above (y<0), ground below.
+        t = np.clip(0.5 - dirs[:, 1] * 0.5, 0, 1)[:, None]
+        sky = np.array([170.0, 200.0, 235.0])
+        horizon = np.array([235.0, 240.0, 245.0])
+        ground = np.array([90.0, 80.0, 70.0])
+        upper = horizon * (1 - t) + sky * t
+        lower = ground * (1 - t) + horizon * t
+        return np.where(dirs[:, 1:2] < 0, upper, lower)
+    height, width = env_array.shape[:2]
+    u = 0.5 + np.arctan2(dirs[:, 0], -dirs[:, 2]) / (2 * np.pi)
+    v = 0.5 - np.arcsin(np.clip(dirs[:, 1], -1, 1)) / np.pi
+    x = np.clip(u, 0, 1) * (width - 1)
+    y = np.clip(v, 0, 1) * (height - 1)
+    x0, y0 = x.astype(int), y.astype(int)
+    x1, y1 = np.minimum(x0 + 1, width - 1), np.minimum(y0 + 1, height - 1)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    top = env_array[y0, x0, :3] * (1 - fx) + env_array[y0, x1, :3] * fx
+    bottom = env_array[y1, x0, :3] * (1 - fx) + env_array[y1, x1, :3] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def shade_pixels(base_rgb, normals, points, material, lights,
+                 shadow_factors=None, env_array=None):
     """Shade an array of pixels. Returns float RGB array 0..255.
 
     base_rgb: (N, 3) float base colours (texture already sampled).
@@ -31,13 +59,18 @@ def shade_pixels(base_rgb, normals, points, material, lights):
         z < 0).
     points: (N, 3) camera-space positions (for point lights);
         may be None when no point lights are present.
-    material: Material. lights: Light/PointLight or a list.
+    material: Material. lights: Light/PointLight/SpotLight/
+        AmbientLight or a list.
+    shadow_factors: optional (N, n_lights) 0..1 visibility per
+        light from shadow maps (1 = lit, 0 = fully shadowed).
+    env_array: optional equirect environment RGB(A) float array
+        for material reflectivity/refraction; gradient fallback.
     """
     base = np.asarray(base_rgb, dtype=np.float64)
     normal = np.asarray(normals, dtype=np.float64)
     light_list = _as_light_list(lights)
-    ambient = max((light.ambient_intensity for light in light_list),
-                  default=0.0)
+    ambient = max((getattr(light, "ambient_intensity", 0.0)
+                   for light in light_list), default=0.0)
     # PBR-style approximation parameters.
     roughness = material.roughness
     metalness = material.metalness
@@ -47,10 +80,23 @@ def shade_pixels(base_rgb, normals, points, material, lights):
     diffuse_strength = material.diffuse * (1.0 - 0.85 * metalness)
 
     result = base * ambient
-    for light in light_list:
+    for light_index, light in enumerate(light_list):
+        if isinstance(light, AmbientLight):
+            if light.sky_color is not None or light.ground_color is not None:
+                sky = np.array(parse_color(
+                    light.sky_color or light.color)[:3], float) / 255.0
+                ground = np.array(parse_color(
+                    light.ground_color or light.color)[:3], float) / 255.0
+                mix = np.clip(0.5 - normal[:, 1] * 0.5, 0, 1)[:, None]
+                tint = ground * (1 - mix) + sky * mix
+            else:
+                tint = np.array(parse_color(light.color)[:3],
+                                float) / 255.0
+            result = result + base * light.intensity * tint
+            continue
         light_rgb = np.array(parse_color(light.color)[:3],
                              dtype=np.float64) / 255.0
-        if isinstance(light, PointLight):
+        if isinstance(light, (PointLight, SpotLight)):
             if points is None:
                 raise ValueError(
                     "PointLight shading needs pixel positions")
@@ -62,6 +108,18 @@ def shade_pixels(base_rgb, normals, points, material, lights):
             distance = np.maximum(distance, 1e-6)
             to_light = to_light_vec / distance[:, None]
             falloff = 1.0 / (1.0 + (distance / light.range) ** 2)
+            if isinstance(light, SpotLight):
+                axis = np.asarray(light.target, float) \
+                    - np.asarray(light.position, float)
+                axis = axis / max(np.linalg.norm(axis), 1e-9)
+                cos_angle = np.einsum("ij,j->i", -to_light, axis)
+                cos_outer = np.cos(np.radians(light.angle))
+                cos_inner = np.cos(np.radians(
+                    light.angle * (1.0 - light.penumbra)))
+                cone = np.clip((cos_angle - cos_outer)
+                               / max(cos_inner - cos_outer, 1e-6),
+                               0.0, 1.0)
+                falloff = falloff * cone * cone * (3 - 2 * cone)
         else:
             direction = np.asarray(light.direction_to_light,
                                    dtype=np.float64)
@@ -77,6 +135,8 @@ def shade_pixels(base_rgb, normals, points, material, lights):
         specular_amount = np.maximum(
             0.0, np.einsum("ij,ij->i", normal, half)) ** exponent
         strength = light.intensity * falloff
+        if shadow_factors is not None:
+            strength = strength * shadow_factors[:, light_index]
         diffuse = diffuse_strength * diffuse_amount * strength
         specular = specular_strength * specular_amount * strength
         # Dielectric highlight is white; metal tints it by base.
@@ -85,6 +145,26 @@ def shade_pixels(base_rgb, normals, points, material, lights):
             + base * diffuse[:, None] * light_rgb[None, :] \
             + 255.0 * specular[:, None] * spec_tint \
             * light_rgb[None, :]
+    view_dir = np.array([0.0, 0.0, 1.0])  # viewer -> surface
+    fresnel = (1.0 - np.maximum(0.0, -normal[:, 2])) ** 3
+    if material.reflectivity > 0:
+        reflect_dir = view_dir - 2.0 * np.einsum(
+            "ij,j->i", normal, view_dir)[:, None] * normal
+        env_rgb = _env_sample(env_array, reflect_dir)
+        amount = material.reflectivity * material.env_intensity \
+            * (0.35 + 0.65 * fresnel)
+        tint = (1.0 - metalness) + metalness * (base / 255.0)
+        result = result * (1 - amount[:, None]) \
+            + env_rgb * tint * amount[:, None]
+    if material.refraction > 0:
+        eta = 1.0 / material.ior
+        cos_i = np.maximum(0.0, -np.einsum("ij,j->i", normal, view_dir))
+        k = 1.0 - eta * eta * (1.0 - cos_i * cos_i)
+        refract_dir = eta * view_dir + (
+            eta * cos_i - np.sqrt(np.maximum(k, 0.0)))[:, None] * normal
+        env_rgb = _env_sample(env_array, refract_dir)
+        amount = material.refraction * material.env_intensity
+        result = result * (1 - amount) + env_rgb * amount
     return np.clip(result, 0.0, 255.0)
 
 

@@ -99,8 +99,11 @@ def transform_vertices(geometry, time_seconds=0.0, instance=None):
     scene pixels, same order as geometry.mesh().vertices.
     """
     poses = _pose_chain(geometry, time_seconds, instance)
+    from .skinning import rig_vertices
+    local_vertices = rig_vertices(geometry, time_seconds) \
+        or geometry.mesh().vertices
     world = []
-    for vertex in geometry.mesh().vertices:
+    for vertex in local_vertices:
         point = vertex
         for pose in poses:
             point = _apply_pose(point, pose)
@@ -143,8 +146,16 @@ def transform_normals(geometry, time_seconds=0.0, instance=None):
     ignores the skew (documented boundary, fine for mild scales).
     """
     poses = _pose_chain(geometry, time_seconds, instance)
+    from .skinning import rig_vertices
+    skinned = rig_vertices(geometry, time_seconds)
+    if skinned is not None:
+        from .contracts import Mesh
+        normals = vertex_normals(Mesh(tuple(skinned),
+                                      geometry.mesh().faces))
+    else:
+        normals = vertex_normals(geometry.mesh())
     world = []
-    for normal in vertex_normals(geometry.mesh()):
+    for normal in normals:
         vector = normal
         for pose in poses:
             vector = rotate_point(vector, pose["rotation_x"],

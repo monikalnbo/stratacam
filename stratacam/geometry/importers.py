@@ -34,7 +34,7 @@ from .shapes import MeshGeometry
 
 
 def _finish(vertices, faces, normals, material, name, size, scale,
-            pose):
+            pose, rig=None):
     if not vertices:
         raise ValueError(f"{name}: no vertices found in model")
     if not faces:
@@ -56,6 +56,11 @@ def _finish(vertices, faces, normals, material, name, size, scale,
                 tuple(normals) if normals else None)
     geometry = MeshGeometry(name=name, source_mesh=mesh,
                             material=material, **pose)
+    if rig is not None:
+        rig = dict(rig)
+        rig["centre"] = centre
+        rig["factor"] = factor
+        geometry.rig = rig
     return geometry
 
 
@@ -331,10 +336,15 @@ def load_gltf(path, size=220.0, scale=None, name=None, **pose):
     document, glb_binary = _load_gltf_document(path)
     buffers = _load_buffers(document, path, glb_binary)
     vertices, normals, faces = [], [], []
+    raw_vertices, vertex_joints, vertex_weights = [], [], []
+    vertex_node = []
     material = Material(smooth_shading=True)
     material_seen = False
+    animation_index = pose.pop("animation", 0)
+    loop_animation = pose.pop("loop_animation", True)
 
-    def add_primitive(primitive, matrix):
+    def add_primitive(primitive, matrix, node_index=None,
+                      skin_index=None):
         nonlocal material_seen
         attributes = primitive["attributes"]
         positions = _read_accessor(document, buffers,
@@ -343,6 +353,18 @@ def load_gltf(path, size=220.0, scale=None, name=None, **pose):
         for position in positions:
             vertices.append(_convert(
                 _apply_matrix(matrix, position)))
+            raw_vertices.append(tuple(position))
+            vertex_node.append(node_index if node_index is not None
+                               else 0)
+        if "JOINTS_0" in attributes and "WEIGHTS_0" in attributes:
+            vertex_joints.extend(_read_accessor(
+                document, buffers, attributes["JOINTS_0"]))
+            vertex_weights.extend(_read_accessor(
+                document, buffers, attributes["WEIGHTS_0"]))
+        else:
+            vertex_joints.extend([(0, 0, 0, 0)] * len(positions))
+            vertex_weights.extend([(0.0, 0.0, 0.0, 0.0)]
+                                  * len(positions))
         if "NORMAL" in attributes:
             for normal in _read_accessor(document, buffers,
                                          attributes["NORMAL"]):
@@ -395,7 +417,9 @@ def load_gltf(path, size=220.0, scale=None, name=None, **pose):
         if "mesh" in node:
             for primitive in document["meshes"][node["mesh"]][
                     "primitives"]:
-                add_primitive(primitive, matrix)
+                add_primitive(primitive, matrix,
+                              node_index=node_index,
+                              skin_index=node.get("skin"))
         for child in node.get("children", []):
             walk(child, matrix)
 
@@ -410,8 +434,66 @@ def load_gltf(path, size=220.0, scale=None, name=None, **pose):
                 add_primitive(primitive, identity)
     if normals and len(normals) != len(vertices):
         normals = []
+    rig = None
+    animations = document.get("animations", [])
+    skins = document.get("skins", [])
+    has_skin = bool(skins) and any(
+        sum(weights) > 0 for weights in vertex_weights)
+    if has_skin or animations:
+        nodes = []
+        parents = {}
+        for index, node in enumerate(document.get("nodes", [])):
+            for child in node.get("children", []):
+                parents[child] = index
+        for index, node in enumerate(document.get("nodes", [])):
+            entry = {key: node[key] for key in
+                     ("translation", "rotation", "scale", "matrix")
+                     if key in node}
+            entry["parent"] = parents.get(index)
+            nodes.append(entry)
+        channels = []
+        duration = 0.0
+        if animations and 0 <= animation_index < len(animations):
+            animation = animations[animation_index]
+            for channel in animation.get("channels", []):
+                sampler = animation["samplers"][channel["sampler"]]
+                times = _read_accessor(document, buffers,
+                                       sampler["input"])
+                values = _read_accessor(document, buffers,
+                                        sampler["output"])
+                if channel["target"]["path"] == "weights":
+                    continue  # morph targets: documented boundary
+                duration = max(duration, max(times) if times else 0)
+                channels.append({
+                    "node": channel["target"]["node"],
+                    "path": channel["target"]["path"],
+                    "times": list(times),
+                    "values": [tuple(value) for value in values],
+                    "interpolation": sampler.get("interpolation",
+                                                 "LINEAR"),
+                })
+        rig = {"nodes": nodes, "channels": channels,
+               "duration": duration, "loop": loop_animation,
+               "raw_vertices": raw_vertices,
+               "vertex_node": vertex_node}
+        if has_skin:
+            skin = skins[0]
+            ibm = []
+            if "inverseBindMatrices" in skin:
+                for flat in _read_accessor(
+                        document, buffers,
+                        skin["inverseBindMatrices"]):
+                    ibm.append([[flat[c * 4 + r] for c in range(4)]
+                                for r in range(4)])
+            else:
+                ibm = [[[1 if r == c else 0 for c in range(4)]
+                        for r in range(4)]
+                       for _ in skin["joints"]]
+            rig.update({"joint_nodes": list(skin["joints"]),
+                        "ibm": ibm, "joints": vertex_joints,
+                        "weights": vertex_weights})
     return _finish(vertices, faces, normals, material,
-                   name or path.stem, size, scale, pose)
+                   name or path.stem, size, scale, pose, rig=rig)
 
 
 load_glb = load_gltf

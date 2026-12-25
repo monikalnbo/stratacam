@@ -17,6 +17,8 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageFilter
 
+from .fastblur import fast_gaussian_blur
+
 _vignette_cache = {}
 
 
@@ -40,8 +42,8 @@ class BloomPass:
                        / max(1e-6, 1.0 - self.threshold), 0, 1)
         highlights = Image.fromarray(
             (rgb * mask[:, :, None]).astype(np.uint8))
-        blurred = highlights.filter(
-            ImageFilter.GaussianBlur(max(0.1, self.radius)))
+        blurred = fast_gaussian_blur(highlights,
+                                     max(0.1, self.radius))
         glow = np.asarray(blurred, dtype=np.float64) * self.strength
         screened = 255.0 - (255.0 - rgb) * (255.0 - np.clip(
             glow, 0, 255)) / 255.0

@@ -29,6 +29,11 @@ class Scene:
     post_process: list of render passes (BloomPass,
         ColorGradePass, VignettePass) applied in order to the
         finished frame. Empty = no post-processing.
+    environment: equirectangular environment image (path/PIL)
+        for material reflections/refraction/image-based ambient.
+    antialias: geometry supersampling factor 1, 2 or 4.
+        2 = render geometry at 2x and downsample (edge AA),
+        roughly 4x geometry cost. Default 1 (off).
     """
 
     width: int = 1080
@@ -44,6 +49,8 @@ class Scene:
     light: object = None
     lights: list = field(default_factory=list)
     post_process: list = field(default_factory=list)
+    environment: object = None
+    antialias: int = 1
 
     def __post_init__(self):
         if self.width <= 0 or self.height <= 0:
@@ -60,6 +67,8 @@ class Scene:
         if self.focal_length <= 0:
             raise ValueError(
                 f"Scene focal_length must be > 0, got {self.focal_length}")
+        if self.antialias not in (1, 2, 4):
+            raise ValueError("Scene antialias must be 1, 2 or 4")
         if self.camera is None:
             self.camera = Camera()
 

@@ -116,6 +116,24 @@ class Material:
     smooth_shading: True = interpolate vertex normals across each
         face (sphere/cylinder look round). False = one flat colour
         per face (faceted). Sphere/Cylinder default True.
+    normal_map: tangent-space normal map image (path or PIL),
+        sampled through UVs; perturbs the shading normal.
+        Approximation: tangent frame derived from face UVs.
+    normal_strength: 0..2 normal-map effect strength.
+    reflectivity: 0..1 environment/planar reflection blend.
+        With env_map (or scene.environment) the reflected view
+        direction samples the environment; without one a sky/
+        ground gradient approximation is used.
+    env_map: equirectangular environment image for reflections
+        and image-based ambient. None = scene.environment.
+    env_intensity: multiplier for environment contribution.
+    refraction: 0..1 refraction approximation: blends the
+        environment sampled along the refracted view direction
+        (no scene-behind sampling; documented approximation).
+    ior: index of refraction for the refraction approximation.
+    mirror: planar-reflection approximation for flat faces:
+        reflects the already-drawn frame across the face's
+        screen polygon (screen-space, not true ray tracing).
     """
 
     color: object = (120, 160, 220)
@@ -132,10 +150,19 @@ class Material:
     edge_width: float = 1.0
     double_sided: bool = False
     smooth_shading: bool = False
+    normal_map: object = None
+    normal_strength: float = 1.0
+    reflectivity: float = 0.0
+    env_map: object = None
+    env_intensity: float = 1.0
+    refraction: float = 0.0
+    ior: float = 1.45
+    mirror: bool = False
 
     def __post_init__(self):
         for name in ("diffuse", "specular", "opacity",
-                     "roughness", "metalness"):
+                     "roughness", "metalness", "reflectivity",
+                     "refraction"):
             value = getattr(self, name)
             if not 0.0 <= value <= 1.0:
                 raise ValueError(
@@ -151,6 +178,10 @@ class Material:
             raise ValueError(
                 f"Material texture_wrap must be 'repeat' or 'clamp', "
                 f"got {self.texture_wrap!r}")
+        if not 0.0 <= self.normal_strength <= 2.0:
+            raise ValueError("Material normal_strength must be 0..2")
+        if self.ior < 1.0:
+            raise ValueError("Material ior must be >= 1.0")
         if len(self.texture_repeat) != 2:
             raise ValueError(
                 "Material texture_repeat must be (u, v), got "
@@ -170,12 +201,23 @@ class Light:
         from the light are dark, not pure black. Default 0.32.
         With several lights the largest ambient wins.
     color: light colour tint (r, g, b) / "#RRGGBB". Default white.
+    cast_shadow: render a shadow map from this light so geometry
+        shadows itself and other geometry (self/mutual shadow),
+        replacing the ground-hull approximation for this light.
+    shadow_map_size: shadow map resolution (square). Default 512.
+    shadow_bias: depth bias against shadow acne, in pixels of
+        light-space depth. Default 2.0.
+    shadow_softness: PCF radius in shadow-map texels (0 = hard).
     """
 
     direction_to_light: tuple = (-0.45, -0.75, -0.55)
     intensity: float = 1.0
     ambient_intensity: float = 0.32
     color: object = (255, 255, 255)
+    cast_shadow: bool = False
+    shadow_map_size: int = 512
+    shadow_bias: float = 2.0
+    shadow_softness: int = 1
 
     def __post_init__(self):
         if len(self.direction_to_light) != 3:
@@ -257,3 +299,52 @@ class InstanceTransform:
     scale_y: float = 1.0
     scale_z: float = 1.0
     color: object = None
+
+
+@dataclass
+class SpotLight:
+    """A cone light (Three.js SpotLight style).
+
+    position: (x, y, z) scene pixels. target: point the cone
+        aims at. angle: cone half-angle in DEGREES. penumbra:
+        0..1 soft edge fraction. range: distance falloff like
+        PointLight. cast_shadow: shadow map from the cone apex.
+    """
+
+    position: tuple = (0.0, 0.0, 0.0)
+    target: tuple = (0.0, 100.0, 40.0)
+    angle: float = 35.0
+    penumbra: float = 0.4
+    color: object = (255, 255, 255)
+    intensity: float = 1.0
+    ambient_intensity: float = 0.0
+    range: float = 900.0
+    cast_shadow: bool = False
+    shadow_map_size: int = 512
+    shadow_bias: float = 2.0
+    shadow_softness: int = 1
+
+    def __post_init__(self):
+        if len(self.position) != 3 or len(self.target) != 3:
+            raise ValueError("SpotLight position/target must be (x,y,z)")
+        if not 0 < self.angle < 90:
+            raise ValueError("SpotLight angle must be 0..90 degrees")
+        if not 0.0 <= self.penumbra <= 1.0:
+            raise ValueError("SpotLight penumbra must be 0..1")
+        if self.range <= 0:
+            raise ValueError("SpotLight range must be > 0")
+
+
+@dataclass
+class AmbientLight:
+    """Flat ambient light: lifts every face equally.
+
+    color / intensity: ambient = color * intensity added to the
+        base colour. Hemisphere style: pass sky_color/ground_color
+        to tint by normal.y (up-facing gets sky, down gets ground).
+    """
+
+    color: object = (255, 255, 255)
+    intensity: float = 0.25
+    sky_color: object = None
+    ground_color: object = None
